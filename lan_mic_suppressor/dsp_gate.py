@@ -1,0 +1,246 @@
+"""Differential Smart Gate (spec section 4).
+
+`decide()` is the stateless rule from section 4.2. `SmartGate` adds what makes
+it usable on real audio: hold timers, click-free gain ramps and a lookahead
+delay line. Everything runs block-vectorised in numpy with preallocated
+buffers, so the audio callback does no per-sample Python work.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import NamedTuple
+
+import numpy as np
+
+from .constants import RMS_EPSILON, SILENCE_DB
+
+
+class GateState(IntEnum):
+    OPEN = 0  # MIC OPEN
+    LOCAL_GATE = 1  # closed by the local noise gate
+    CROSSTALK = 2  # CROSSTALK MUTED
+
+
+class GateSnapshot(NamedTuple):
+    """Latest block's values, for meters. Replaced atomically each block."""
+
+    state: GateState
+    local_db: float
+    remote_db: float
+    expected_bleed_db: float
+    gain: float
+
+
+@dataclass(frozen=True)
+class GateParams:
+    sample_rate: int = 48000
+    bleed_offset_db: float = 18.0
+    safety_margin_db: float = 4.0
+    remote_threshold_db: float = -35.0
+    local_gate_enabled: bool = True
+    local_threshold_db: float = -45.0
+    suppression_gain: float = 0.0  # linear; 0.0 = full mute
+    attack_ms: float = 3.0
+    hold_ms: float = 150.0
+    release_ms: float = 50.0
+    local_hold_ms: float = 200.0
+    lookahead_ms: float = 10.0
+
+    @classmethod
+    def from_config(cls, cfg) -> "GateParams":
+        if cfg.suppression_mode == "duck":
+            suppression_gain = 10.0 ** (cfg.duck_gain_db / 20.0)
+        else:
+            suppression_gain = 0.0
+        return cls(
+            sample_rate=cfg.sample_rate,
+            bleed_offset_db=cfg.bleed_offset_db,
+            safety_margin_db=cfg.safety_margin_db,
+            remote_threshold_db=cfg.remote_threshold_db,
+            local_gate_enabled=cfg.local_gate_enabled,
+            local_threshold_db=cfg.local_threshold_db,
+            suppression_gain=suppression_gain,
+            attack_ms=cfg.attack_ms,
+            hold_ms=cfg.hold_ms,
+            release_ms=cfg.release_ms,
+            local_hold_ms=cfg.local_hold_ms,
+            lookahead_ms=cfg.lookahead_ms,
+        )
+
+
+def rms_db(block: np.ndarray) -> float:
+    """L_dB = 20 * log10(RMS + epsilon)."""
+    n = block.shape[0]
+    if n == 0:
+        return SILENCE_DB
+    mean_square = float(np.dot(block, block)) / n
+    return 20.0 * math.log10(math.sqrt(mean_square) + RMS_EPSILON)
+
+
+def expected_bleed_db(remote_db: float, params: GateParams) -> float:
+    """Level the peer's voice should reach on the local mic, plus margin."""
+    return remote_db - params.bleed_offset_db + params.safety_margin_db
+
+
+def decide(local_db: float, remote_db: float, params: GateParams) -> GateState:
+    """Spec section 4.2, with no memory of previous blocks."""
+    if remote_db > params.remote_threshold_db:
+        if local_db <= expected_bleed_db(remote_db, params):
+            return GateState.CROSSTALK
+        return GateState.OPEN  # double-talk: local user is speaking too
+    if params.local_gate_enabled and local_db < params.local_threshold_db:
+        return GateState.LOCAL_GATE
+    return GateState.OPEN
+
+
+def smoothing_coeff(time_ms: float, sample_rate: int) -> float:
+    """One-pole coefficient that covers 90% of a gain step in `time_ms`."""
+    if time_ms <= 0.0:
+        return 0.0
+    return 10.0 ** (-1.0 / (time_ms * 1e-3 * sample_rate))
+
+
+class DelayLine:
+    """Fixed delay of `delay` samples for arbitrary block sizes."""
+
+    def __init__(self, delay: int) -> None:
+        self.delay = delay
+        self._history = np.zeros(delay, dtype=np.float32)
+
+    def process(self, block: np.ndarray, out: np.ndarray) -> None:
+        """Write the delayed signal into `out` (must not alias `block`)."""
+        delay = self.delay
+        n = block.shape[0]
+        if delay == 0:
+            out[:] = block
+            return
+        history = self._history
+        if n >= delay:
+            out[:delay] = history
+            out[delay:] = block[: n - delay]
+            history[:] = block[n - delay :]
+        else:
+            out[:] = history[:n]
+            history[: delay - n] = history[n:]
+            history[delay - n :] = block
+
+
+_TARGET_REACHED = 1e-4  # -80 dB: below this the ramp snaps to its target
+
+
+class SmartGate:
+    """Stateful gate. `process()` is called from the audio callback only."""
+
+    def __init__(self, params: GateParams | None = None) -> None:
+        self._params = params or GateParams()
+        self._applied: GateParams | None = None
+        self._block = 0
+        self._out = np.zeros(0, dtype=np.float32)
+        self._ramp = np.zeros(0, dtype=np.float32)
+        self._pow_fast = self._ramp
+        self._pow_slow = self._ramp
+        self._delay = DelayLine(0)
+        self._hold_samples = 0
+        self._local_hold_samples = 0
+
+        self._state = GateState.OPEN
+        self._gain = 1.0
+        self._fast = True
+        self._crosstalk_hold = 0
+        self._local_hold = 0
+        self.snapshot = GateSnapshot(GateState.OPEN, SILENCE_DB, SILENCE_DB, SILENCE_DB, 1.0)
+
+    def set_params(self, params: GateParams) -> None:
+        """Thread-safe: a single reference swap, picked up at the next block."""
+        self._params = params
+
+    def _configure(self, params: GateParams, n: int) -> None:
+        """Rebuild derived tables. Runs only when params or block size change."""
+        fs = params.sample_rate
+        delay = int(round(params.lookahead_ms * 1e-3 * fs))
+        if delay != self._delay.delay:
+            self._delay = DelayLine(delay)
+        if n != self._block:
+            self._out = np.zeros(n, dtype=np.float32)
+            self._ramp = np.zeros(n, dtype=np.float32)
+        steps = np.arange(1, n + 1, dtype=np.float64)
+        self._pow_fast = (smoothing_coeff(params.attack_ms, fs) ** steps).astype(np.float32)
+        self._pow_slow = (smoothing_coeff(params.release_ms, fs) ** steps).astype(np.float32)
+        self._hold_samples = int(params.hold_ms * 1e-3 * fs)
+        self._local_hold_samples = int(params.local_hold_ms * 1e-3 * fs)
+        self._applied = params
+        self._block = n
+
+    def _next_state(self, raw: GateState, n: int) -> GateState:
+        if raw is GateState.CROSSTALK:
+            self._crosstalk_hold = self._hold_samples
+            self._local_hold = 0
+            return GateState.CROSSTALK
+        if self._crosstalk_hold > 0:
+            # Stay closed while the room echo of the shout dies away. This
+            # also covers level flutter around the threshold.
+            self._crosstalk_hold -= n
+            return GateState.CROSSTALK
+        if raw is GateState.OPEN:
+            self._local_hold = self._local_hold_samples
+            return GateState.OPEN
+        if self._local_hold > 0:
+            # Keep the noise gate open across short gaps between syllables.
+            self._local_hold -= n
+            return GateState.OPEN
+        return GateState.LOCAL_GATE
+
+    def process(self, block: np.ndarray, remote_db: float) -> np.ndarray:
+        """Gate one mono float32 block.
+
+        Returns an internal buffer that is overwritten by the next call.
+        The level is measured on the undelayed input while the gain is applied
+        to the delayed signal; that offset is the lookahead.
+        """
+        params = self._params
+        n = block.shape[0]
+        if params is not self._applied or n != self._block:
+            self._configure(params, n)
+
+        local_db = rms_db(block)
+        state = self._next_state(decide(local_db, remote_db, params), n)
+        if state is not self._state:
+            # Fast when closing on crosstalk and when the noise gate opens for
+            # speech; slow (release) for every other transition.
+            self._fast = state is GateState.CROSSTALK or (
+                self._state is GateState.LOCAL_GATE and state is GateState.OPEN
+            )
+            self._state = state
+
+        if state is GateState.OPEN:
+            target = 1.0
+        elif state is GateState.CROSSTALK:
+            target = params.suppression_gain
+        else:
+            target = 0.0
+
+        out = self._out
+        self._delay.process(block, out)
+
+        gain = self._gain
+        if gain == target:
+            if target == 0.0:
+                out.fill(0.0)
+            elif target != 1.0:
+                np.multiply(out, target, out=out)
+        else:
+            # Closed form of g[k] = target + (g[k-1] - target) * coeff.
+            ramp = self._ramp
+            np.multiply(self._pow_fast if self._fast else self._pow_slow, gain - target, out=ramp)
+            ramp += target
+            np.multiply(out, ramp, out=out)
+            end = float(ramp[-1])
+            self._gain = target if abs(end - target) < _TARGET_REACHED else end
+
+        self.snapshot = GateSnapshot(
+            state, local_db, remote_db, expected_bleed_db(remote_db, params), self._gain
+        )
+        return out
