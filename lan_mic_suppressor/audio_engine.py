@@ -86,18 +86,25 @@ def find_device(devices: list[DeviceInfo], name: str) -> DeviceInfo | None:
     return None
 
 
+def is_virtual_cable(name: str | None) -> bool:
+    """True for VB-CABLE's playback end, the only output that is safe by default."""
+    return bool(name) and VIRTUAL_CABLE_HINT.lower() in name.lower()
+
+
 def pick_input(devices: list[DeviceInfo], name: str | None, default_index: int | None) -> DeviceInfo:
     if name:
         dev = find_device(devices, name)
         if dev is None:
-            raise AudioDeviceError(f"Input device not found: {name!r}")
+            raise AudioDeviceError(
+                f"Input device not found: {name!r}. Press Refresh Devices and choose it again."
+            )
         return dev
     for dev in devices:
         if dev.index == default_index:
             return dev
     if devices:
         return devices[0]
-    raise AudioDeviceError("No input device available")
+    raise AudioDeviceError("No microphone found. Plug one in and press Refresh Devices.")
 
 
 def pick_output(devices: list[DeviceInfo], name: str | None) -> DeviceInfo:
@@ -111,9 +118,12 @@ def pick_output(devices: list[DeviceInfo], name: str | None) -> DeviceInfo:
     if dev is not None:
         return dev
     if name:
-        raise AudioDeviceError(f"Output device not found: {name!r}")
+        raise AudioDeviceError(
+            f"Output device not found: {name!r}. Press Refresh Devices and choose it again."
+        )
     raise AudioDeviceError(
-        f"No '{VIRTUAL_CABLE_HINT}' device found. Install VB-CABLE or choose an output device explicitly."
+        f"No '{VIRTUAL_CABLE_HINT}' device on this PC. Install VB-CABLE and press Refresh Devices, "
+        "or choose an Output yourself."
     )
 
 
@@ -171,8 +181,10 @@ class AudioEngine:
             )
             stream.start()
         except sd.PortAudioError as exc:
+            reason = str(exc).splitlines()[0][:120] if str(exc) else type(exc).__name__
             raise AudioDeviceError(
-                f"Cannot open {dev_in.name!r} -> {dev_out.name!r}: {exc}"
+                f"Windows could not start audio between {dev_in.name!r} and {dev_out.name!r}. "
+                f"Press Refresh Devices or choose another device. ({reason})"
             ) from exc
         self._stream = stream
         self.input_name = dev_in.name

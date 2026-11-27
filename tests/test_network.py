@@ -5,11 +5,14 @@ import pytest
 
 from lan_mic_suppressor.constants import SILENCE_DB
 from lan_mic_suppressor.network import (
+    AUTH_PACKET_SIZE,
     PACKET_SIZE,
     LevelMailbox,
     PeerLink,
     decode_packet,
+    derive_key,
     encode_packet,
+    is_auth_mismatch,
     is_newer,
 )
 
@@ -70,6 +73,92 @@ def test_is_newer_handles_wraparound():
     assert not is_newer(4, 5)
     assert is_newer(0, 0xFFFFFFFF)
     assert not is_newer(0xFFFFFFFF, 0)
+
+
+# ---- authenticated packets (shared key) ----
+
+
+def test_derive_key():
+    assert derive_key("") is None and derive_key("   ") is None
+    key = derive_key("correct horse")
+    assert isinstance(key, bytes) and len(key) == 32
+    assert derive_key("  correct horse ") == key  # surrounding spaces are a typing accident
+    assert derive_key("Correct horse") != key
+
+
+def test_v2_round_trip():
+    key = derive_key("secret")
+    data = encode_packet(7, -12.5, key)
+    assert AUTH_PACKET_SIZE == 17 and len(data) == 17
+    assert data[0] == 2  # version
+    assert decode_packet(data, key) == (7, -12.5)
+
+
+def test_v2_rejects_wrong_key_and_tampering():
+    key = derive_key("secret")
+    data = encode_packet(7, -12.5, key)
+    assert decode_packet(data, derive_key("other")) is None
+    louder = bytearray(data)
+    louder[5:9] = struct.pack("<f", 0.0)  # attacker rewrites the level
+    assert decode_packet(bytes(louder), key) is None
+    bad_tag = bytearray(data)
+    bad_tag[-1] ^= 0x01
+    assert decode_packet(bytes(bad_tag), key) is None
+
+
+def test_modes_do_not_mix():
+    key = derive_key("secret")
+    assert decode_packet(encode_packet(1, -10.0), key) is None  # plain packet, key expected
+    assert decode_packet(encode_packet(1, -10.0, key)) is None  # signed packet, no key here
+    assert is_auth_mismatch(encode_packet(1, -10.0), key)
+    assert is_auth_mismatch(encode_packet(1, -10.0, key), None)
+    assert is_auth_mismatch(encode_packet(1, -10.0, key), derive_key("other"))
+    assert not is_auth_mismatch(encode_packet(1, -10.0, key), key)
+    assert not is_auth_mismatch(b"garbage", key)
+
+
+def test_link_counts_auth_mismatch(clock):
+    link = PeerLink(peer_ip=PEER, timeout_s=0.2, shared_key="a", clock=clock)
+    wrong = derive_key("b")
+    for seq in range(3):
+        assert not link.handle_datagram(encode_packet(seq, 0.0, wrong), PEER, clock.now)
+    assert not link.is_online() and link.remote_db() == SILENCE_DB
+    assert link.packets_rejected_auth == 3
+    assert link.auth_mismatch()
+    clock.now += 2.0
+    assert not link.auth_mismatch()
+
+    # Packets from another host never count: they are not the configured peer.
+    link.handle_datagram(encode_packet(9, 0.0, wrong), "192.168.1.99", clock.now)
+    assert link.packets_rejected_auth == 3
+
+    link.set_key("b")
+    assert link.handle_datagram(encode_packet(10, -15.0, wrong), PEER, clock.now)
+    assert link.remote_db() == -15.0
+
+
+def test_link_with_matching_keys_over_loopback():
+    a = PeerLink(local_port=0, bind_ip="127.0.0.1", shared_key="same key")
+    b = PeerLink(local_port=0, bind_ip="127.0.0.1", shared_key="same key")
+    c = PeerLink(local_port=0, bind_ip="127.0.0.1")  # no key: must not be believed
+    for link in (a, b, c):
+        link.start()
+    try:
+        a.set_peer("127.0.0.1", b.local_port)
+        b.set_peer("127.0.0.1", a.local_port)
+        c.set_peer("127.0.0.1", a.local_port)
+        deadline = time.monotonic() + 0.4
+        while time.monotonic() < deadline:
+            a.mailbox.push(-11.0)
+            b.mailbox.push(-22.0)
+            c.mailbox.push(0.0)
+            time.sleep(0.005)
+        assert a.is_online() and b.is_online()
+        assert a.remote_db() == -22.0 and b.remote_db() == -11.0
+        assert not c.is_online()  # c hears signed packets it cannot verify
+    finally:
+        for link in (a, b, c):
+            link.stop()
 
 
 # ---- mailbox ----

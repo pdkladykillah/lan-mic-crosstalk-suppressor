@@ -36,6 +36,7 @@ def _parse_args(argv):
     parser.add_argument("--peer", help="IP address of the other PC")
     parser.add_argument("--local-port", type=int)
     parser.add_argument("--peer-port", type=int)
+    parser.add_argument("--key", help="shared key; the same text on both PCs signs the level packets")
     parser.add_argument("--bind", default="0.0.0.0", metavar="IP", help="local address to listen on (default: all interfaces)")
     parser.add_argument("--duration", type=float, default=0.0, help="headless: stop after N seconds (0 = until Ctrl+C)")
     parser.add_argument("--save", action="store_true", help="write the options above into the config file")
@@ -119,6 +120,7 @@ def main(argv=None) -> int:
         "peer_ip": args.peer,
         "local_port": args.local_port,
         "peer_port": args.peer_port,
+        "shared_key": args.key,
     }
     cfg = replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
     controller = AppController(cfg, config_path=args.config, bind_ip=args.bind)

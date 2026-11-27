@@ -36,5 +36,12 @@ class Tray:
     def start(self) -> None:
         self._icon.run_detached()
 
+    def notify(self, message: str) -> None:
+        """Balloon near the tray icon. Best effort: not every shell supports it."""
+        try:
+            self._icon.notify(message, self._icon.title)
+        except Exception:
+            pass
+
     def stop(self) -> None:
         self._icon.stop()

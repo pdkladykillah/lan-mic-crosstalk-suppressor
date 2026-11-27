@@ -33,6 +33,7 @@ class CalibrationResult:
     bleed_offset_db: float | None = None
     active_windows: int = 0
     peak_remote_db: float = SILENCE_DB
+    capped: bool = False  # the measured difference was above the slider maximum
 
 
 def compute_bleed_offset(
@@ -77,13 +78,21 @@ def compute_bleed_offset(
             active_windows=len(diffs),
             peak_remote_db=peak_remote,
         )
+    capped = offset > MAX_OFFSET_DB
     offset = min(round(offset * 2.0) / 2.0, MAX_OFFSET_DB)  # 0.5 dB steps, like the slider
+    message = f"Bleed Offset set to {offset:.1f} dB."
+    if capped:
+        message = (
+            f"Bleed Offset set to {offset:.1f} dB, the maximum. This microphone heard almost "
+            "nothing of the peer: check that it is the right input and not muted."
+        )
     return CalibrationResult(
         True,
-        f"Bleed Offset set to {offset:.1f} dB.",
+        message,
         bleed_offset_db=offset,
         active_windows=len(diffs),
         peak_remote_db=peak_remote,
+        capped=capped,
     )
 
 

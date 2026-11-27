@@ -1,11 +1,15 @@
-# Engine (milestone 1)
-numpy>=1.24
-sounddevice>=0.5
+# Exact versions the app was last tested with (Python 3.14 on Windows 11).
+# numpy 2.5 needs Python 3.12 or newer. pyproject.toml lists the minimum
+# versions instead, for use as a library on older interpreters.
 
-# GUI + tray (milestones 2-3)
-customtkinter>=5.2
-pystray>=0.19
-Pillow>=10
+# Engine
+numpy==2.5.5
+sounddevice==0.5.6
+
+# GUI + tray. ui_widgets.py uses customtkinter internals: test before bumping.
+customtkinter==6.0.0
+pystray==0.19.5
+Pillow==13.0.0
 
 # Tests
-pytest>=8
+pytest==9.2.0

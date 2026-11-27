@@ -1,4 +1,4 @@
-"""customtkinter front end.
+"""customtkinter main window.
 
 The GUI never touches audio data. It polls `gate.snapshot` and a few counters
 about 30 times a second and pushes setting changes through AppController.
@@ -6,47 +6,54 @@ about 30 times a second and pushes setting changes through AppController.
 
 from __future__ import annotations
 
-import ipaddress
 import queue
-import threading
 import time
 
 import customtkinter as ctk
 
+from . import ui_theme as T
 from .app import AppController
-from .audio_engine import VIRTUAL_CABLE_HINT, AudioDeviceError, list_devices, rescan_devices
-from .calibration import CALIBRATION_SECONDS, collect_samples, compute_bleed_offset
+from .audio_engine import AudioDeviceError, is_virtual_cable, list_devices, rescan_devices
+from .calibration_dialog import CalibrationDialog
 from .dsp_gate import GateState
 from .network import get_local_ip
+from .ui_logic import HINTS, parse_network_fields, setup_steps
+from .ui_widgets import (
+    METER_MIN_DB,
+    NO_READING,
+    SliderRow,
+    Tooltip,
+    VuMeter,
+    focusable_button,
+    focusable_checkbox,
+    focusable_option_menu,
+    focusable_segmented,
+)
 
 APP_TITLE = "LAN Mic Crosstalk Suppressor"
 TICK_MS = 33  # ~30 FPS while visible
 HIDDEN_TICK_MS = 250  # in the tray: only watch for commands
-METER_MIN_DB = -80.0
 METER_DECAY_DB_PER_S = 60.0
-
-WINDOW = "#16181c"
-PANEL = "#23262d"
-TRACK = "#101216"
-TEXT_DIM = "#8b93a1"
-GREEN = "#2e9d5b"
-ORANGE = "#d9642b"
-GRAY = "#5c6370"
-RED = "#e05555"
-BLUE = "#4c8dd6"
-YELLOW = "#e0b341"
-WHITE = "#d7dae0"
+INFO_SECONDS = 5.0
+START_WIDTH = 980
+MIN_WIDTH = 900
+LEFT_WIDTH = 356  # fixed, so the layout does not move when a status text changes
+LABEL_WIDTH = 96
+FIELD_WIDTH = 226
+NOTE_WRAP = 316
 
 BADGES = {
-    GateState.OPEN: ("MIC OPEN", GREEN),
-    GateState.LOCAL_GATE: ("LOCAL GATE", GRAY),
-    GateState.CROSSTALK: ("CROSSTALK MUTED", ORANGE),
+    GateState.OPEN: ("MIC OPEN", T.GREEN),
+    GateState.LOCAL_GATE: ("LOCAL GATE", T.GRAY),
+    GateState.CROSSTALK: ("CROSSTALK MUTED", T.ORANGE),
 }
-STOPPED_BADGE = ("ENGINE STOPPED", "#3a3f4b")
+STOPPED_BADGE = ("ENGINE STOPPED", T.STOPPED)
 NO_DEVICE = "(no devices)"
 SELECT_OUTPUT = "Select output (VB-CABLE not found)"
+SPEAKER_WARNING = "This Output is not a virtual cable: your microphone will be played out loud on it."
+TRAY_NOTICE = "Still running. Your microphone is still being processed. Right-click this icon to quit."
 
-# key, label, min, max, step, unit  (ranges from spec section 6.4)
+# key: label, min, max, step, unit  (ranges from spec section 6.4)
 SLIDERS = {
     "bleed_offset_db": ("Bleed Offset", 0.0, 50.0, 0.5, "dB"),
     "safety_margin_db": ("Safety Margin", -10.0, 15.0, 0.5, "dB"),
@@ -59,171 +66,28 @@ SLIDERS = {
 MODE_LABELS = {"mute": "Full Mute", "duck": "Ducking"}
 
 
-class VuMeter(ctk.CTkCanvas):
-    """Horizontal dB bar with named vertical marker lines."""
-
-    BAR_HEIGHT = 20
-
-    def __init__(self, master, markers: dict[str, str], bar_color: str) -> None:
-        super().__init__(master, height=self.BAR_HEIGHT + 16, highlightthickness=0, bg=PANEL)
-        self._level = METER_MIN_DB
-        self._marker_values: dict[str, float | None] = {name: None for name in markers}
-        self._track = self.create_rectangle(0, 0, 0, 0, fill=TRACK, width=0)
-        self._ticks = [
-            (db, self.create_line(0, 0, 0, 0, fill="#3a3f4b"), self.create_text(0, 0, text=f"{db}", fill=TEXT_DIM, font=("Segoe UI", 8)))
-            for db in (-60, -40, -20)
-        ]
-        self._bar = self.create_rectangle(0, 0, 0, 0, fill=bar_color, width=0)
-        self._markers = {
-            name: self.create_line(0, 0, 0, 0, fill=color, width=2, state="hidden")
-            for name, color in markers.items()
-        }
-        self.bind("<Configure>", lambda _event: self._layout())
-
-    def _x(self, db: float) -> float:
-        fraction = (min(max(db, METER_MIN_DB), 0.0) - METER_MIN_DB) / -METER_MIN_DB
-        return fraction * self.winfo_width()
-
-    def _layout(self) -> None:
-        self.coords(self._track, 0, 0, self.winfo_width(), self.BAR_HEIGHT)
-        for db, line, text in self._ticks:
-            x = self._x(db)
-            self.coords(line, x, 0, x, self.BAR_HEIGHT)
-            self.coords(text, x, self.BAR_HEIGHT + 8)
-        self._draw()
-
-    def _draw(self) -> None:
-        self.coords(self._bar, 0, 3, self._x(self._level), self.BAR_HEIGHT - 3)
-        for name, item in self._markers.items():
-            value = self._marker_values[name]
-            if value is None or value <= METER_MIN_DB:
-                self.itemconfigure(item, state="hidden")
-            else:
-                x = self._x(value)
-                self.coords(item, x, 0, x, self.BAR_HEIGHT)
-                self.itemconfigure(item, state="normal")
-
-    def set(self, level_db: float, **markers: float | None) -> None:
-        self._level = level_db
-        self._marker_values.update(markers)
-        self._draw()
-
-    def set_color(self, color: str) -> None:
-        self.itemconfigure(self._bar, fill=color)
-
-
-class CalibrationDialog(ctk.CTkToplevel):
-    """Spec section 6.5: 5-second Bleed Offset wizard."""
-
-    def __init__(self, app: "App") -> None:
-        super().__init__(app, fg_color=WINDOW)
-        self._app = app
-        self._thread: threading.Thread | None = None
-        self._samples: list[tuple[float, float]] = []
-        self._cancel = False
-        self._started_at = 0.0
-
-        self.title("Auto Calibrate Bleed")
-        self.geometry("460x290")
-        self.resizable(False, False)
-        self.transient(app)
-        self.protocol("WM_DELETE_WINDOW", self._close)
-
-        ctk.CTkLabel(
-            self,
-            justify="left",
-            wraplength=410,
-            text=(
-                "1. Stay silent at this PC.\n"
-                "2. Ask the person next to you to talk loudly (or shout) into "
-                "their microphone for 5 seconds.\n"
-                "3. Press Start just before they begin.\n\n"
-                "The app compares how loud they are on their microphone with how "
-                "loud they are on yours, and sets Bleed Offset to the difference."
-            ),
-        ).pack(padx=24, pady=(22, 12), anchor="w")
-        self._progress = ctk.CTkProgressBar(self)
-        self._progress.set(0.0)
-        self._progress.pack(fill="x", padx=24, pady=4)
-        self._status = ctk.CTkLabel(self, text="", wraplength=410, justify="left")
-        self._status.pack(padx=24, pady=8, anchor="w")
-
-        buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.pack(side="bottom", fill="x", padx=24, pady=(0, 18))
-        ctk.CTkButton(buttons, text="Close", width=90, fg_color=GRAY, hover_color="#4b515c", command=self._close).pack(side="right")
-        self._start = ctk.CTkButton(buttons, text="Start (5 s)", width=120, command=self._begin)
-        self._start.pack(side="right", padx=8)
-
-        # A CTkToplevel is not viewable immediately; grabbing too early fails.
-        self.after(200, self._focus)
-
-    def _focus(self) -> None:
-        self.lift()
-        self.focus_force()
-        self.grab_set()
-
-    def _say(self, text: str, color: str = WHITE) -> None:
-        self._status.configure(text=text, text_color=color)
-
-    def _begin(self) -> None:
-        controller = self._app.c
-        if not controller.engine.running:
-            self._say("Start the engine first.", RED)
-            return
-        if not controller.link.is_online():
-            self._say("The peer is offline. Start the app and the engine on the other PC.", RED)
-            return
-        self._cancel = False
-        self._start.configure(state="disabled")
-        self._started_at = time.monotonic()
-        gate = controller.gate
-        self._thread = threading.Thread(target=self._collect, args=(gate,), daemon=True)
-        self._thread.start()
-        self._poll()
-
-    def _collect(self, gate) -> None:
-        self._samples = collect_samples(lambda: gate.snapshot, should_stop=lambda: self._cancel)
-
-    def _poll(self) -> None:
-        if self._cancel:
-            return
-        if self._thread is not None and self._thread.is_alive():
-            elapsed = time.monotonic() - self._started_at
-            self._progress.set(min(elapsed / CALIBRATION_SECONDS, 1.0))
-            self._say(f"Listening... {max(CALIBRATION_SECONDS - elapsed, 0.0):.0f} s left. Stay silent.")
-            self.after(50, self._poll)
-            return
-        self._progress.set(1.0)
-        result = compute_bleed_offset(self._samples, self._app.c.cfg.remote_threshold_db)
-        if result.ok:
-            self._app.set_slider("bleed_offset_db", result.bleed_offset_db)
-            self._say(
-                f"{result.message} Peer peaked at {result.peak_remote_db:.0f} dB "
-                f"({result.active_windows} loud segments).",
-                GREEN,
-            )
-        else:
-            self._say(result.message, RED)
-        self._start.configure(state="normal", text="Run again")
-
-    def _close(self) -> None:
-        self._cancel = True
-        self.grab_release()
-        self.destroy()
-
-
 class App(ctk.CTk):
     def __init__(self, controller: AppController) -> None:
-        super().__init__(fg_color=WINDOW)
+        super().__init__(fg_color=T.WINDOW)
         self.c = controller
         self.events: "queue.Queue[str]" = queue.Queue()  # commands from the tray thread
         self.tray = None
 
-        self._sliders: dict[str, tuple] = {}
+        self._rows: dict[str, SliderRow] = {}
         self._save_job = None
+        self._message_job = None
+        self._message_kind = ""  # "", "info", "hint" or "error"
+        self._note_kind = ""  # "", "warning" or "error" under the device menus
+        self._form_error = ""  # LAN form problem, shown in the LAN panel
+        self._reported_error: str | None = None
         self._closing = False
+        self._fitted = False
         self._engine_wanted = False
+        self._tray_notice_shown = False
+        self._cable_found = False
         self._badge = None
+        self._setup_state: list | None = None
+        self._peer_text = None
         self._local_shown = METER_MIN_DB
         self._remote_shown = METER_MIN_DB
         self._last_tick = time.monotonic()
@@ -231,33 +95,49 @@ class App(ctk.CTk):
         self._dialog: CalibrationDialog | None = None
 
         self.title(APP_TITLE)
-        self.geometry("980x710")
-        self.minsize(900, 690)
-        self.grid_columnconfigure(0, weight=2)
-        self.grid_columnconfigure(1, weight=3)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_columnconfigure(0, weight=0, minsize=LEFT_WIDTH)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(3, weight=1)
 
         self._build_header()
+        self._build_setup()
         self._build_meters()
         self._build_left()
         self._build_controls()
         self._build_footer()
+        self._fit_window()
 
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self._refresh_devices(rescan=False)
         self._set_badge(None)
+        self._sync_apply()
+        self._refresh_setup()
         self.after(TICK_MS, self._tick)
 
     # ------------------------------------------------------------ layout
 
     def _panel(self, row: int, column: int, columnspan: int = 1) -> ctk.CTkFrame:
-        frame = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=10)
+        frame = ctk.CTkFrame(self, fg_color=T.PANEL, corner_radius=10)
         frame.grid(row=row, column=column, columnspan=columnspan, sticky="nsew", padx=10, pady=6)
         return frame
 
     @staticmethod
     def _heading(parent, text: str) -> ctk.CTkLabel:
-        return ctk.CTkLabel(parent, text=text.upper(), text_color=TEXT_DIM, font=ctk.CTkFont(size=11, weight="bold"), anchor="w")
+        return ctk.CTkLabel(parent, text=text.upper(), text_color=T.TEXT_DIM, font=ctk.CTkFont(size=11, weight="bold"), anchor="w")
+
+    def _button(self, parent, text: str, command, primary: bool = True, **kwargs) -> ctk.CTkButton:
+        colors = (T.ACCENT, T.ACCENT_HOVER) if primary else (T.GRAY, T.GRAY_HOVER)
+        kwargs.setdefault("height", 26)
+        return focusable_button(ctk.CTkButton(parent, text=text, command=command, fg_color=colors[0], hover_color=colors[1], **kwargs))
+
+    def _disclosure(self, parent, command) -> ctk.CTkButton:
+        """A quiet text button that shows or hides the advanced rows below it."""
+        return focusable_button(
+            ctk.CTkButton(
+                parent, text="", anchor="w", height=24, command=command,
+                fg_color="transparent", hover_color=T.STOPPED, text_color=T.TEXT_DIM,
+            )
+        )
 
     def _build_header(self) -> None:
         frame = ctk.CTkFrame(self, fg_color="transparent")
@@ -265,133 +145,232 @@ class App(ctk.CTk):
         frame.grid_columnconfigure(0, weight=1)
         self.badge = ctk.CTkLabel(frame, text="", height=54, corner_radius=10, text_color="white", font=ctk.CTkFont(size=24, weight="bold"))
         self.badge.grid(row=0, column=0, sticky="ew", padx=(0, 10))
-        self.start_button = ctk.CTkButton(frame, text="Start Engine", width=170, height=54, font=ctk.CTkFont(size=15, weight="bold"), command=self.toggle_engine)
+        self.start_button = focusable_button(
+            ctk.CTkButton(
+                frame, text="Start Engine", width=170, height=54, command=self.toggle_engine,
+                fg_color=T.START, hover_color=T.START_HOVER, font=ctk.CTkFont(size=15, weight="bold"),
+            )
+        )
         self.start_button.grid(row=0, column=1)
 
+    def _build_setup(self) -> None:
+        """One-time setup steps; the strip disappears once all three are done."""
+        frame = ctk.CTkFrame(self, fg_color="transparent")
+        frame.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 0))
+        ctk.CTkLabel(frame, text="First-time setup", text_color=T.TEXT_DIM, font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 16))
+        self._setup_labels = []
+        for _ in range(3):
+            label = ctk.CTkLabel(frame, text="", font=ctk.CTkFont(size=12))
+            label.pack(side="left", padx=(0, 20))
+            self._setup_labels.append(label)
+        self._setup_frame = frame
+
     def _build_meters(self) -> None:
-        frame = self._panel(1, 0, columnspan=2)
+        frame = self._panel(2, 0, columnspan=2)
         frame.grid_columnconfigure(1, weight=1)
+        mono = ctk.CTkFont(family=T.MONO, size=13)
 
         ctk.CTkLabel(frame, text="Local Mic", width=90, anchor="w").grid(row=0, column=0, padx=(14, 6), pady=(12, 0), sticky="w")
-        self.local_meter = VuMeter(frame, {"gate": WHITE, "bleed": YELLOW}, GREEN)
+        self.local_meter = VuMeter(frame, {"gate": T.TEXT, "bleed": T.YELLOW}, T.GREEN)
         self.local_meter.grid(row=0, column=1, sticky="ew", pady=(12, 0))
-        self.local_value = ctk.CTkLabel(frame, text="", width=80, anchor="e", font=ctk.CTkFont(family="Consolas", size=13))
+        self.local_value = ctk.CTkLabel(frame, text=NO_READING, width=80, anchor="e", font=mono)
         self.local_value.grid(row=0, column=2, padx=(6, 14), pady=(12, 0))
 
         ctk.CTkLabel(frame, text="Remote Peer", width=90, anchor="w").grid(row=1, column=0, padx=(14, 6), pady=(6, 0), sticky="w")
-        self.remote_meter = VuMeter(frame, {"trigger": YELLOW}, BLUE)
+        self.remote_meter = VuMeter(frame, {"trigger": T.TEXT}, T.BLUE)
         self.remote_meter.grid(row=1, column=1, sticky="ew", pady=(6, 0))
-        self.remote_value = ctk.CTkLabel(frame, text="", width=80, anchor="e", font=ctk.CTkFont(family="Consolas", size=13))
+        self.remote_value = ctk.CTkLabel(frame, text=NO_READING, width=80, anchor="e", font=mono)
         self.remote_value.grid(row=1, column=2, padx=(6, 14), pady=(6, 0))
 
         legend = ctk.CTkFrame(frame, fg_color="transparent")
         legend.grid(row=2, column=1, sticky="w", pady=(0, 8))
-        for text, color in (("| local gate threshold", WHITE), ("| expected bleed / remote trigger", YELLOW)):
+        for text, color in (("| thresholds you set", T.TEXT), ("| bleed expected from the peer", T.YELLOW)):
             ctk.CTkLabel(legend, text=text, text_color=color, font=ctk.CTkFont(size=11)).pack(side="left", padx=(0, 18))
 
     def _build_left(self) -> None:
-        frame = self._panel(2, 0)
+        frame = self._panel(3, 0)
+        frame.grid_columnconfigure(0, minsize=LABEL_WIDTH)  # the widest label is in the advanced rows
         frame.grid_columnconfigure(1, weight=1)
         cfg = self.c.cfg
 
         self._heading(frame, "Audio devices").grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 2))
         ctk.CTkLabel(frame, text="Input", anchor="w").grid(row=1, column=0, sticky="w", padx=(14, 8), pady=4)
-        self.input_menu = ctk.CTkOptionMenu(frame, values=[NO_DEVICE], dynamic_resizing=False, command=lambda name: self._on_device("input_device", name))
-        self.input_menu.grid(row=1, column=1, sticky="ew", padx=(0, 14), pady=4)
+        self.input_menu = self._device_menu(frame, 1, "input_device")
         ctk.CTkLabel(frame, text="Output", anchor="w").grid(row=2, column=0, sticky="w", padx=(14, 8), pady=4)
-        self.output_menu = ctk.CTkOptionMenu(frame, values=[NO_DEVICE], dynamic_resizing=False, command=lambda name: self._on_device("output_device", name))
-        self.output_menu.grid(row=2, column=1, sticky="ew", padx=(0, 14), pady=4)
-        ctk.CTkButton(frame, text="Refresh Devices", height=26, fg_color=GRAY, hover_color="#4b515c", command=lambda: self._refresh_devices(rescan=True)).grid(row=3, column=1, sticky="e", padx=(0, 14), pady=(2, 8))
+        self.output_menu = self._device_menu(frame, 2, "output_device")
+        self._button(frame, "Refresh Devices", lambda: self._refresh_devices(rescan=True), primary=False).grid(row=3, column=1, sticky="e", padx=(0, 14), pady=(2, 4))
+        self.device_note = ctk.CTkLabel(frame, text="", anchor="w", justify="left", wraplength=NOTE_WRAP)
+        self.device_note.grid(row=4, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 4))
+        self.device_note.grid_remove()
 
-        self._heading(frame, "LAN").grid(row=4, column=0, columnspan=2, sticky="w", padx=14, pady=(10, 2))
-        ctk.CTkLabel(frame, text="This PC", anchor="w").grid(row=5, column=0, sticky="w", padx=(14, 8), pady=4)
-        self.local_ip = ctk.CTkLabel(frame, text=get_local_ip(), anchor="w", font=ctk.CTkFont(family="Consolas", size=14, weight="bold"))
-        self.local_ip.grid(row=5, column=1, sticky="w", pady=4)
+        self._heading(frame, "LAN").grid(row=5, column=0, columnspan=2, sticky="w", padx=14, pady=(10, 2))
+        ctk.CTkLabel(frame, text="This PC", anchor="w").grid(row=6, column=0, sticky="w", padx=(14, 8), pady=4)
+        self.local_ip = ctk.CTkLabel(frame, text=get_local_ip(), anchor="w", font=ctk.CTkFont(family=T.MONO, size=14, weight="bold"))
+        self.local_ip.grid(row=6, column=1, sticky="w", pady=4)
 
-        self.peer_ip = self._entry(frame, 6, "Peer IP", cfg.peer_ip, "192.168.1.20")
-        self.local_port = self._entry(frame, 7, "Local Port", str(cfg.local_port), "50505")
-        self.peer_port = self._entry(frame, 8, "Peer Port", str(cfg.peer_port), "50505")
-        ctk.CTkButton(frame, text="Apply", height=26, width=90, command=self._apply_network).grid(row=9, column=1, sticky="e", padx=(0, 14), pady=(2, 6))
-        self.peer_status = ctk.CTkLabel(frame, text="", anchor="w", wraplength=300, justify="left")
-        self.peer_status.grid(row=10, column=0, columnspan=2, sticky="w", padx=14, pady=(2, 12))
+        self._lan_advanced: list = []
+        self.peer_ip = self._field(frame, 7, "Peer IP", cfg.peer_ip, "192.168.1.20")
+        self._lan_toggle = self._disclosure(frame, self._toggle_lan_advanced)
+        self._lan_toggle.grid(row=8, column=0, columnspan=2, sticky="ew", padx=10, pady=(2, 0))
+        self.local_port = self._field(frame, 9, "Local Port", str(cfg.local_port), "50505", advanced=True)
+        self.peer_port = self._field(frame, 10, "Peer Port", str(cfg.peer_port), "50505", advanced=True)
+        self.shared_key = self._field(frame, 11, "Shared Key", cfg.shared_key, "optional, same on both PCs", advanced=True)
+        self.apply_button = self._button(frame, "Apply", self._apply_network, width=90)
+        self.apply_button.grid(row=12, column=1, sticky="e", padx=(0, 14), pady=(4, 6))
+        self.peer_status = ctk.CTkLabel(frame, text="", anchor="w", wraplength=NOTE_WRAP, justify="left")
+        self.peer_status.grid(row=13, column=0, columnspan=2, sticky="w", padx=14, pady=(2, 12))
+        self._lan_open = False
+        self._show_lan_advanced(False)
 
-    def _entry(self, parent, row: int, label: str, value: str, placeholder: str) -> ctk.CTkEntry:
-        ctk.CTkLabel(parent, text=label, anchor="w").grid(row=row, column=0, sticky="w", padx=(14, 8), pady=4)
-        entry = ctk.CTkEntry(parent, placeholder_text=placeholder)
+    def _device_menu(self, parent, row: int, key: str) -> ctk.CTkOptionMenu:
+        menu = focusable_option_menu(
+            ctk.CTkOptionMenu(
+                parent, values=[NO_DEVICE], width=FIELD_WIDTH, dynamic_resizing=False,
+                fg_color=T.ACCENT, button_color=T.ACCENT_HOVER, button_hover_color=T.ACCENT_HOVER,
+                command=lambda name: self._on_device(key, name),
+            )
+        )
+        menu.grid(row=row, column=1, sticky="ew", padx=(0, 14), pady=4)
+        Tooltip(menu, menu.get)  # the menu cuts long device names; show the whole one
+        return menu
+
+    def _field(self, parent, row: int, label: str, value: str, placeholder: str, advanced: bool = False) -> ctk.CTkEntry:
+        caption = ctk.CTkLabel(parent, text=label, anchor="w")
+        caption.grid(row=row, column=0, sticky="w", padx=(14, 8), pady=4)
+        entry = ctk.CTkEntry(parent, width=FIELD_WIDTH, placeholder_text=placeholder)
         if value:
             entry.insert(0, value)
         entry.grid(row=row, column=1, sticky="ew", padx=(0, 14), pady=4)
         entry.bind("<Return>", lambda _event: self._apply_network())
+        entry.bind("<KeyRelease>", lambda _event: self._on_field_edit())
+        if advanced:
+            self._lan_advanced += [caption, entry]
         return entry
 
     def _build_controls(self) -> None:
-        frame = self._panel(2, 1)
+        frame = self._panel(3, 1)
         frame.grid_columnconfigure(1, weight=1)
         cfg = self.c.cfg
         self._heading(frame, "Gate").grid(row=0, column=0, columnspan=3, sticky="w", padx=14, pady=(12, 2))
 
         self._slider(frame, 1, "bleed_offset_db")
-        ctk.CTkButton(frame, text="Auto Calibrate Bleed", height=26, command=self._open_calibration).grid(row=2, column=1, sticky="w", padx=4, pady=(0, 8))
+        self._button(frame, "Auto Calibrate Bleed", self._open_calibration).grid(row=2, column=1, sticky="w", padx=4, pady=(0, 8))
         self._slider(frame, 3, "safety_margin_db")
         self._slider(frame, 4, "remote_threshold_db")
 
-        self.gate_enabled = ctk.CTkCheckBox(frame, text=SLIDERS["local_threshold_db"][0], command=self._on_gate_toggle)
+        self.gate_enabled = focusable_checkbox(ctk.CTkCheckBox(frame, text=SLIDERS["local_threshold_db"][0], command=self._on_gate_toggle))
         if cfg.local_gate_enabled:
             self.gate_enabled.select()
         self.gate_enabled.grid(row=5, column=0, sticky="w", padx=(14, 8), pady=5)
+        Tooltip(self.gate_enabled, HINTS["local_threshold_db"])
         self._slider(frame, 5, "local_threshold_db", with_label=False)
 
-        ctk.CTkLabel(frame, text="Suppression Mode", anchor="w").grid(row=6, column=0, sticky="w", padx=(14, 8), pady=5)
-        self.mode = ctk.CTkSegmentedButton(frame, values=list(MODE_LABELS.values()), command=self._on_mode)
+        mode_label = ctk.CTkLabel(frame, text="Suppression Mode", anchor="w")
+        mode_label.grid(row=6, column=0, sticky="w", padx=(14, 8), pady=5)
+        Tooltip(mode_label, HINTS["suppression_mode"])
+        self.mode = focusable_segmented(
+            ctk.CTkSegmentedButton(frame, values=list(MODE_LABELS.values()), command=self._on_mode),
+            self._step_mode,
+        )
         self.mode.set(MODE_LABELS[cfg.suppression_mode])
         self.mode.grid(row=6, column=1, sticky="w", padx=4, pady=5)
         self._slider(frame, 7, "duck_gain_db")
-        self._slider(frame, 8, "hold_ms")
-        self._slider(frame, 9, "lookahead_ms")
+
+        self._gate_toggle = self._disclosure(frame, self._toggle_gate_advanced)
+        self._gate_toggle.grid(row=8, column=0, columnspan=3, sticky="ew", padx=10, pady=(6, 0))
+        self._slider(frame, 9, "hold_ms")
+        self._slider(frame, 10, "lookahead_ms")
+        self._gate_open = False
+        self._show_gate_advanced(False)
         self._sync_enabled_states()
 
     def _slider(self, parent, row: int, key: str, with_label: bool = True) -> None:
         label, lo, hi, step, unit = SLIDERS[key]
-        fmt = "{:.1f} {}" if step < 1 else "{:.0f} {}"
-        if with_label:
-            ctk.CTkLabel(parent, text=label, anchor="w").grid(row=row, column=0, sticky="w", padx=(14, 8), pady=5)
-        value_label = ctk.CTkLabel(parent, width=76, anchor="e", font=ctk.CTkFont(family="Consolas", size=13))
-        value_label.grid(row=row, column=2, padx=(4, 14))
-
-        def on_change(raw: float) -> None:
-            value = round(raw / step) * step + 0.0  # "+ 0.0" turns -0.0 into 0.0
-            value_label.configure(text=fmt.format(value, unit))
-            self.c.update(**{key: value})
-            self._schedule_save()
-
-        slider = ctk.CTkSlider(parent, from_=lo, to=hi, number_of_steps=round((hi - lo) / step), command=on_change)
-        current = getattr(self.c.cfg, key)
-        slider.set(current)
-        value_label.configure(text=fmt.format(current, unit))
-        slider.grid(row=row, column=1, sticky="ew", padx=4)
-        self._sliders[key] = (slider, value_label, fmt, unit)
+        self._rows[key] = SliderRow(
+            parent, row, label, lo, hi, step, unit, getattr(self.c.cfg, key),
+            on_change=lambda value: self._on_slider(key, value),
+            hint=HINTS[key], on_hint=self.hint, with_label=with_label,
+        )
 
     def _build_footer(self) -> None:
         frame = ctk.CTkFrame(self, fg_color="transparent")
-        frame.grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 10))
+        frame.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 10))
         frame.grid_columnconfigure(0, weight=1)
-        self.message = ctk.CTkLabel(frame, text="", anchor="w", text_color=TEXT_DIM)
+        self.message = ctk.CTkLabel(frame, text="", anchor="w", justify="left", wraplength=520, text_color=T.TEXT_DIM)
         self.message.grid(row=0, column=0, sticky="w")
-        self.stats = ctk.CTkLabel(frame, text="", anchor="e", text_color=TEXT_DIM, font=ctk.CTkFont(family="Consolas", size=12))
+        self.stats = ctk.CTkLabel(frame, text="", anchor="e", text_color=T.TEXT_DIM, font=ctk.CTkFont(family=T.MONO, size=12))
         self.stats.grid(row=0, column=1, sticky="e", padx=(16, 0))
 
-    # ------------------------------------------------------------ actions
+    def _required_height(self) -> int:
+        self.update_idletasks()
+        return int(self.winfo_reqheight() / ctk.ScalingTracker.get_window_scaling(self)) + 4
+
+    def _fit_window(self) -> None:
+        """Size the window from its content with the advanced rows collapsed."""
+        height = self._required_height()
+        self.geometry(f"{START_WIDTH}x{height}")
+        self.minsize(MIN_WIDTH, height)
+        self._fitted = True
+
+    def _grow_to_fit(self) -> None:
+        """Make room when an advanced section, a note or a long status appears.
+        The window never shrinks on its own."""
+        if not self._fitted:
+            return
+        needed = self._required_height()
+        if not self.winfo_viewable():  # not on screen yet: its current size means nothing
+            self.geometry(f"{START_WIDTH}x{needed}")
+            return
+        scaling = ctk.ScalingTracker.get_window_scaling(self)
+        if needed > int(self.winfo_height() / scaling):
+            self.geometry(f"{int(self.winfo_width() / scaling)}x{needed}")
+
+    # ------------------------------------------------------------ messages
 
     def say(self, text: str, error: bool = False) -> None:
-        self.message.configure(text=text, text_color=RED if error else TEXT_DIM)
+        """Footer line. Information clears itself; an error stays until replaced."""
+        if self._message_job is not None:
+            self.after_cancel(self._message_job)
+            self._message_job = None
+        self._message_kind = "error" if error else "info"
+        self.message.configure(text=text, text_color=T.RED_TEXT if error else T.TEXT_DIM)
+        if not error:
+            self._message_job = self.after(int(INFO_SECONDS * 1000), self._clear_message)
 
-    def set_slider(self, key: str, value: float) -> None:
-        """Set a slider from code (calibration) and apply it."""
-        slider, value_label, fmt, unit = self._sliders[key]
-        slider.set(value)
-        value_label.configure(text=fmt.format(value, unit))
-        self.c.update(**{key: value})
-        self._schedule_save()
+    def _clear_message(self) -> None:
+        self._message_job = None
+        self._message_kind = ""
+        self.message.configure(text="")
+
+    def hint(self, text: str) -> None:
+        """Explain the control that has keyboard focus. Never hides an error."""
+        if self._message_kind == "error":
+            return
+        if text:
+            if self._message_job is not None:
+                self.after_cancel(self._message_job)
+                self._message_job = None
+            self._message_kind = "hint"
+            self.message.configure(text=text, text_color=T.TEXT_DIM)
+        elif self._message_kind == "hint":
+            self._clear_message()
+
+    def _note(self, text: str, kind: str = "") -> None:
+        """Line under the device menus: an audio error, a warning, or nothing."""
+        self._note_kind = kind if text else ""
+        if text:
+            self.device_note.configure(text=text, text_color=T.RED_TEXT if kind == "error" else T.YELLOW)
+            self.device_note.grid()
+            self._grow_to_fit()
+        else:
+            self.device_note.grid_remove()
+
+    def _note_output(self) -> None:
+        """Replace the note with the speaker warning, or clear it."""
+        name = self.c.engine.output_name if self.c.engine.running else self.c.cfg.output_device
+        self._note(SPEAKER_WARNING if name and not is_virtual_cable(name) else "", "warning")
+
+    # ------------------------------------------------------------ settings
 
     def _schedule_save(self) -> None:
         if self._save_job is not None:
@@ -405,12 +384,25 @@ class App(ctk.CTk):
         try:
             self.c.save()
         except OSError as exc:
-            self.say(f"Cannot save settings: {exc}", error=True)
+            self.say(f"Settings could not be saved: {exc.strerror or exc}", error=True)
+
+    def _on_slider(self, key: str, value: float) -> None:
+        self.c.update(**{key: value})
+        self._schedule_save()
+        if key in ("hold_ms", "lookahead_ms"):
+            self._label_gate_toggle()
+
+    def apply_calibration(self, offset: float, calibrated: bool) -> None:
+        """Called by the calibration dialog, also to undo a result."""
+        self._rows["bleed_offset_db"].set_value(offset)
+        self.c.update(bleed_offset_db=offset, calibrated=calibrated)
+        self._schedule_save()
+        self._refresh_setup()
 
     def _sync_enabled_states(self) -> None:
         cfg = self.c.cfg
-        self._sliders["local_threshold_db"][0].configure(state="normal" if cfg.local_gate_enabled else "disabled")
-        self._sliders["duck_gain_db"][0].configure(state="normal" if cfg.suppression_mode == "duck" else "disabled")
+        self._rows["local_threshold_db"].set_enabled(cfg.local_gate_enabled)
+        self._rows["duck_gain_db"].set_enabled(cfg.suppression_mode == "duck")
 
     def _on_gate_toggle(self) -> None:
         self.c.update(local_gate_enabled=bool(self.gate_enabled.get()))
@@ -423,6 +415,50 @@ class App(ctk.CTk):
         self._sync_enabled_states()
         self._schedule_save()
 
+    def _step_mode(self, direction: int) -> None:
+        labels = list(MODE_LABELS.values())
+        label = labels[(labels.index(self.mode.get()) + direction) % len(labels)]
+        self.mode.set(label)
+        self._on_mode(label)
+
+    # ------------------------------------------------------------ advanced sections
+
+    def _label_gate_toggle(self) -> None:
+        cfg = self.c.cfg
+        summary = f"Show advanced (Hold {cfg.hold_ms:.0f} ms, Lookahead {cfg.lookahead_ms:.0f} ms)"
+        self._gate_toggle.configure(text="Hide advanced" if self._gate_open else summary)
+
+    def _show_gate_advanced(self, visible: bool) -> None:
+        self._gate_open = visible
+        for key in ("hold_ms", "lookahead_ms"):
+            self._rows[key].show(visible)
+        self._label_gate_toggle()
+        self._grow_to_fit()
+
+    def _toggle_gate_advanced(self) -> None:
+        self._show_gate_advanced(not self._gate_open)
+
+    def _label_lan_toggle(self) -> None:
+        cfg = self.c.cfg
+        key = "key set" if cfg.shared_key else "no key"
+        summary = f"Show advanced (ports {cfg.local_port} / {cfg.peer_port}, {key})"
+        self._lan_toggle.configure(text="Hide advanced" if self._lan_open else summary)
+
+    def _show_lan_advanced(self, visible: bool) -> None:
+        self._lan_open = visible
+        for widget in self._lan_advanced:
+            if visible:
+                widget.grid()
+            else:
+                widget.grid_remove()
+        self._label_lan_toggle()
+        self._grow_to_fit()
+
+    def _toggle_lan_advanced(self) -> None:
+        self._show_lan_advanced(not self._lan_open)
+
+    # ------------------------------------------------------------ devices
+
     def _refresh_devices(self, rescan: bool) -> None:
         was_running = self.c.engine.running
         try:
@@ -431,7 +467,7 @@ class App(ctk.CTk):
                 rescan_devices()
             inputs, outputs, default_input = list_devices()
         except Exception as exc:  # PortAudio missing or broken driver
-            self.say(f"Cannot list audio devices: {exc}", error=True)
+            self._note(f"Windows did not return the list of audio devices. ({exc})", "error")
             return
         cfg = self.c.cfg
 
@@ -441,9 +477,11 @@ class App(ctk.CTk):
         self.input_menu.set(cfg.input_device or default_name)
 
         out_names = [dev.name for dev in outputs] or [NO_DEVICE]
-        cable = next((name for name in out_names if VIRTUAL_CABLE_HINT.lower() in name.lower()), SELECT_OUTPUT)
+        cable = next((name for name in out_names if is_virtual_cable(name)), None)
+        self._cable_found = cable is not None
         self.output_menu.configure(values=out_names)
-        self.output_menu.set(cfg.output_device or cable)
+        self.output_menu.set(cfg.output_device or cable or SELECT_OUTPUT)
+        self._note_output()
 
         if rescan:
             self.say(f"Found {len(inputs)} input and {len(outputs)} output devices.")
@@ -455,24 +493,55 @@ class App(ctk.CTk):
             return
         self.c.update(**{key: name})
         self._schedule_save()
+        self._note_output()
+        self._refresh_setup()
         if self.c.engine.running:
             self.c.stop_engine()
             self._start_engine()
 
+    # ------------------------------------------------------------ network form
+
+    def _parse_form(self) -> tuple[dict | None, str]:
+        return parse_network_fields(
+            self.peer_ip.get(), self.local_port.get(), self.peer_port.get(),
+            self.shared_key.get(), self.local_ip.cget("text"),
+        )
+
+    def _form_is_dirty(self) -> bool:
+        values, _error = self._parse_form()
+        cfg = self.c.cfg
+        return values is None or any(getattr(cfg, key) != value for key, value in values.items())
+
+    def _sync_apply(self) -> None:
+        """Apply is blue only while the form differs from what is in use."""
+        dirty = self._form_is_dirty()
+        self.apply_button.configure(
+            fg_color=T.ACCENT if dirty else T.GRAY, hover_color=T.ACCENT_HOVER if dirty else T.GRAY_HOVER
+        )
+
+    def _on_field_edit(self) -> None:
+        self._form_error = ""
+        self._sync_apply()
+
     def _apply_network(self) -> None:
-        peer_ip = self.peer_ip.get().strip()
-        try:
-            if peer_ip:
-                ipaddress.IPv4Address(peer_ip)
-            ports = [int(self.local_port.get()), int(self.peer_port.get())]
-            if not all(1 <= port <= 65535 for port in ports):
-                raise ValueError
-        except ValueError:
-            self.say("Peer IP must look like 192.168.1.20 and ports must be 1-65535.", error=True)
+        values, error = self._parse_form()
+        if values is None:
+            self._form_error = error
+            if not error.startswith("Peer IP") and not error.startswith("That is"):
+                self._show_lan_advanced(True)  # the problem is in a hidden field
+            self._refresh_peer_status()
             return
-        self.c.update(peer_ip=peer_ip, local_port=ports[0], peer_port=ports[1])
+        self._form_error = ""
+        self.c.update(**values)
         self._schedule_save()
-        self.say("Network settings applied.")
+        self._label_lan_toggle()
+        self._sync_apply()
+        self._refresh_setup()
+        self._refresh_peer_status()
+        if self.c.network_error is None:  # otherwise the LAN panel already says what failed
+            self.say("Network settings applied.")
+
+    # ------------------------------------------------------------ engine, window
 
     def _open_calibration(self) -> None:
         if self._dialog is not None and self._dialog.winfo_exists():
@@ -485,9 +554,11 @@ class App(ctk.CTk):
             self.c.start_engine()
         except AudioDeviceError as exc:
             self._engine_wanted = False
-            self.say(str(exc), error=True)
+            self._note(str(exc), "error")
             return
         self._engine_wanted = True
+        self._reported_error = None
+        self._note_output()
         self.say("Engine running.")
 
     def toggle_engine(self) -> None:
@@ -500,10 +571,13 @@ class App(ctk.CTk):
 
     def on_close(self) -> None:
         """Window X: hide to the tray when there is one, otherwise quit."""
-        if self.tray is not None:
-            self.withdraw()
-        else:
+        if self.tray is None:
             self.quit_app()
+            return
+        self.withdraw()
+        if not self._tray_notice_shown:
+            self._tray_notice_shown = True
+            self.tray.notify(TRAY_NOTICE)
 
     def quit_app(self) -> None:
         self._closing = True
@@ -518,7 +592,56 @@ class App(ctk.CTk):
         self._badge = state
         text, color = BADGES[state] if state is not None else STOPPED_BADGE
         self.badge.configure(text=text, fg_color=color)
-        self.local_meter.set_color(color if state is not None else GRAY)
+        self.local_meter.set_color(color if state is not None else T.GRAY)
+
+    def _refresh_setup(self) -> None:
+        steps = setup_steps(self.c.cfg, self._cable_found)
+        if steps == self._setup_state:
+            return
+        self._setup_state = steps
+        if all(done for _label, done in steps):
+            self._setup_frame.grid_remove()
+            return
+        self._setup_frame.grid()
+        next_step = next(index for index, (_label, done) in enumerate(steps) if not done)
+        for index, ((label, done), widget) in enumerate(zip(steps, self._setup_labels)):
+            if done:
+                widget.configure(text=f"✓ {label}", text_color=T.GREEN_TEXT, font=ctk.CTkFont(size=12))
+            else:
+                current = index == next_step
+                widget.configure(
+                    text=f"{index + 1}. {label}",
+                    text_color=T.TEXT if current else T.TEXT_DIM,
+                    font=ctk.CTkFont(size=12, weight="bold" if current else "normal"),
+                )
+
+    def _refresh_peer_status(self) -> None:
+        controller = self.c
+        if self._form_error:
+            status = (self._form_error, T.RED_TEXT)
+        elif controller.network_error:
+            status = (controller.network_error, T.RED_TEXT)
+        elif not controller.cfg.peer_ip:
+            status = ("●  Enter the other PC's IP and press Apply", T.TEXT_DIM)
+        elif controller.link.is_online():
+            status = ("●  Connected (Online)", T.GREEN_TEXT)
+        elif controller.link.auth_mismatch():
+            status = (
+                "●  The other PC is sending, but its Shared Key differs. "
+                "Enter the same Shared Key on both PCs.",
+                T.ORANGE_TEXT,
+            )
+        else:
+            status = ("●  Peer Offline (Timeout)", T.ORANGE_TEXT)
+        if status == self._peer_text:
+            return
+        self._peer_text = status
+        self.peer_status.configure(text=status[0], text_color=status[1])
+        # The field to fix is in the advanced rows. Open them once, when the
+        # problem appears, so the user can still close them again.
+        if (controller.network_error or controller.link.auth_mismatch()) and not self._form_error and not self._lan_open:
+            self._show_lan_advanced(True)
+        self._grow_to_fit()
 
     def _drain_events(self) -> None:
         while True:
@@ -566,9 +689,9 @@ class App(ctk.CTk):
             expected = snap.expected_bleed_db if online else None
         else:
             local_db, remote_db, state, expected = METER_MIN_DB, controller.link.remote_db(), None, None
-            if self._engine_wanted:  # stream ended on its own
+            if self._engine_wanted:  # the stream ended on its own
                 self._engine_wanted = False
-                self.say("The audio stream stopped (device disconnected?).", error=True)
+                self._note("The audio stream stopped. Was a device unplugged? Press Refresh Devices, then Start Engine.", "error")
 
         decay = METER_DECAY_DB_PER_S * dt
         self._local_shown = max(local_db, self._local_shown - decay, METER_MIN_DB)
@@ -585,29 +708,28 @@ class App(ctk.CTk):
         if self._slow_counter % 6:
             return
         # ~5 times a second: text that would flicker or cost too much at 30 FPS
-        self.local_value.configure(text=f"{self._local_shown:6.1f} dB" if running else "")
-        self.remote_value.configure(text=f"{self._remote_shown:6.1f} dB" if online else "")
+        self._refresh_slow(running, online)
+
+    def _refresh_slow(self, running: bool, online: bool) -> None:
+        controller = self.c
+        engine, link = controller.engine, controller.link
+        self.local_value.configure(text=f"{self._local_shown:6.1f} dB" if running else NO_READING)
+        self.remote_value.configure(text=f"{self._remote_shown:6.1f} dB" if online else NO_READING)
         self.start_button.configure(
             text="Stop Engine" if running else "Start Engine",
-            fg_color=GRAY if running else GREEN,
-            hover_color="#4b515c" if running else "#267f4a",
+            fg_color=T.GRAY if running else T.START,
+            hover_color=T.GRAY_HOVER if running else T.START_HOVER,
         )
-        if controller.network_error:
-            self.peer_status.configure(text=controller.network_error, text_color=RED)
-        elif not cfg.peer_ip:
-            self.peer_status.configure(text="●  Enter the other PC's IP and press Apply", text_color=TEXT_DIM)
-        elif online:
-            self.peer_status.configure(text="●  Connected (Online)", text_color=GREEN)
-        else:
-            self.peer_status.configure(text="●  Peer Offline (Timeout)", text_color=ORANGE)
+        self._refresh_peer_status()
+        self._refresh_setup()
 
-        engine, link = controller.engine, controller.link
-        if engine.last_error:
-            self.say(f"Audio error: {engine.last_error}", error=True)
+        if engine.last_error and engine.last_error != self._reported_error:
+            self._reported_error = engine.last_error
+            self._note(f"Audio processing failed and the output is silent. Stop and start the engine. ({engine.last_error})", "error")
         latency = ""
         if running:
             lat_in, lat_out = engine.latency_ms
-            latency = f"latency {lat_in:.0f}+{lat_out:.0f}+{cfg.lookahead_ms:.0f} ms   "
+            latency = f"latency {lat_in:.0f}+{lat_out:.0f}+{controller.cfg.lookahead_ms:.0f} ms   "
         self.stats.configure(
             text=f"{latency}xruns {engine.xruns}   UDP sent {link.packets_sent} / received {link.packets_received}"
         )

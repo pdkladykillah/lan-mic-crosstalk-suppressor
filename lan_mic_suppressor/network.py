@@ -12,6 +12,8 @@ under the GIL).
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import math
 import socket
 import struct
@@ -20,25 +22,65 @@ import time
 
 from .constants import SILENCE_DB
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 1  # plain packet, exactly as in the spec
+AUTH_VERSION = 2  # same body + truncated HMAC, used when a shared key is set
 _PACKET = struct.Struct("<BIf")  # version:uint8, sequence:uint32, level_db:float32
 PACKET_SIZE = _PACKET.size  # 9 bytes, little-endian, no padding
+TAG_SIZE = 8
+AUTH_PACKET_SIZE = PACKET_SIZE + TAG_SIZE  # 17 bytes
 MAX_LEVEL_DB = 20.0
+AUTH_MISMATCH_WINDOW_S = 1.0
 _SEQ_MASK = 0xFFFFFFFF
+_KEY_CONTEXT = b"lan-mic-crosstalk-suppressor/v2\x00"
 
 
-def encode_packet(sequence: int, level_db: float) -> bytes:
-    return _PACKET.pack(PROTOCOL_VERSION, sequence & _SEQ_MASK, level_db)
-
-
-def decode_packet(data: bytes) -> tuple[int, float] | None:
-    """Return (sequence, level_db), or None for anything malformed."""
-    if len(data) != PACKET_SIZE:
+def derive_key(shared_key: str) -> bytes | None:
+    """Turn the text typed on both PCs into an HMAC key. Empty text means no key."""
+    text = shared_key.strip()
+    if not text:
         return None
-    version, sequence, level_db = _PACKET.unpack(data)
-    if version != PROTOCOL_VERSION or not math.isfinite(level_db):
+    return hashlib.sha256(_KEY_CONTEXT + text.encode("utf-8")).digest()
+
+
+def _tag(key: bytes, body: bytes) -> bytes:
+    return hmac.new(key, body, hashlib.sha256).digest()[:TAG_SIZE]
+
+
+def encode_packet(sequence: int, level_db: float, key: bytes | None = None) -> bytes:
+    if key is None:
+        return _PACKET.pack(PROTOCOL_VERSION, sequence & _SEQ_MASK, level_db)
+    body = _PACKET.pack(AUTH_VERSION, sequence & _SEQ_MASK, level_db)
+    return body + _tag(key, body)
+
+
+def decode_packet(data: bytes, key: bytes | None = None) -> tuple[int, float] | None:
+    """Return (sequence, level_db), or None for anything malformed or not
+    signed with `key`. With a key only signed packets are accepted; without
+    one only plain packets are."""
+    if key is None:
+        if len(data) != PACKET_SIZE:
+            return None
+        expected_version = PROTOCOL_VERSION
+    else:
+        if len(data) != AUTH_PACKET_SIZE:
+            return None
+        if not hmac.compare_digest(data[PACKET_SIZE:], _tag(key, data[:PACKET_SIZE])):
+            return None
+        expected_version = AUTH_VERSION
+    version, sequence, level_db = _PACKET.unpack_from(data)
+    if version != expected_version or not math.isfinite(level_db):
         return None
     return sequence, min(max(level_db, SILENCE_DB), MAX_LEVEL_DB)
+
+
+def is_auth_mismatch(data: bytes, key: bytes | None) -> bool:
+    """True when `data` is a well-formed packet of this protocol that was
+    rejected only because the two sides disagree about the shared key."""
+    if decode_packet(data, key) is not None:
+        return False
+    if len(data) == PACKET_SIZE and data[0] == PROTOCOL_VERSION:
+        return key is not None
+    return len(data) == AUTH_PACKET_SIZE and data[0] == AUTH_VERSION
 
 
 def is_newer(sequence: int, last: int) -> bool:
@@ -103,12 +145,16 @@ class PeerLink:
         send_rate_hz: float = 100.0,
         timeout_s: float = 0.2,
         bind_ip: str = "0.0.0.0",
+        shared_key: str = "",
         clock=time.monotonic,
     ) -> None:
         self.mailbox = LevelMailbox()
         self.packets_sent = 0
         self.packets_received = 0
         self.packets_dropped = 0
+        self.packets_rejected_auth = 0
+        self._key = derive_key(shared_key)
+        self._auth_rejected_at = -math.inf
 
         self._bind = (bind_ip, local_port)
         self._peer: tuple[str, int] | None = None
@@ -139,6 +185,12 @@ class PeerLink:
             now = self._clock()
         return now - self._remote[1] <= self._timeout
 
+    def auth_mismatch(self, now: float | None = None) -> bool:
+        """True while the peer is sending packets that fail the shared-key check."""
+        if now is None:
+            now = self._clock()
+        return now - self._auth_rejected_at <= AUTH_MISMATCH_WINDOW_S
+
     # ---- control ----
 
     @property
@@ -153,6 +205,12 @@ class PeerLink:
     def set_peer(self, peer_ip: str, peer_port: int) -> None:
         self._peer = (peer_ip, peer_port) if peer_ip else None
         self._last_seq = None
+
+    def set_key(self, shared_key: str) -> None:
+        """Change the shared key. Applies to the next packet in both directions."""
+        self._key = derive_key(shared_key)
+        self._last_seq = None
+        self._auth_rejected_at = -math.inf
 
     def start(self) -> None:
         if self._sock is not None:
@@ -192,9 +250,13 @@ class PeerLink:
         if peer is not None and source_ip != peer[0]:
             self.packets_dropped += 1
             return False
-        packet = decode_packet(data)
+        key = self._key
+        packet = decode_packet(data, key)
         if packet is None:
             self.packets_dropped += 1
+            if peer is not None and is_auth_mismatch(data, key):
+                self.packets_rejected_auth += 1
+                self._auth_rejected_at = now
             return False
         sequence, level_db = packet
         # After a timeout the peer may have restarted with sequence 0, so any
@@ -218,7 +280,7 @@ class PeerLink:
             peer = self._peer
             if level_db is not None and peer is not None:
                 try:
-                    sock.sendto(encode_packet(self._seq, level_db), peer)
+                    sock.sendto(encode_packet(self._seq, level_db, self._key), peer)
                     self._seq = (self._seq + 1) & _SEQ_MASK
                     self.packets_sent += 1
                 except OSError:

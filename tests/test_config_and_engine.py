@@ -9,6 +9,7 @@ from lan_mic_suppressor.audio_engine import (
     AudioEngine,
     DeviceInfo,
     find_device,
+    is_virtual_cable,
     pick_input,
     pick_output,
 )
@@ -62,6 +63,17 @@ def test_load_clamps_and_ignores_unknown_keys(tmp_path):
     assert cfg.block_size == 256 and isinstance(cfg.block_size, int)
 
 
+def test_shared_key_and_calibrated_flag_are_validated(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"shared_key": "  " + "k" * 300, "calibrated": "yes"}), encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.shared_key == "k" * 128  # trimmed and bounded
+    assert cfg.calibrated is False
+    path.write_text(json.dumps({"shared_key": 42, "calibrated": True}), encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.shared_key == "" and cfg.calibrated is True
+
+
 def test_gate_params_from_config():
     mute = GateParams.from_config(AppConfig())
     assert mute.suppression_gain == 0.0
@@ -94,6 +106,13 @@ def test_output_defaults_to_virtual_cable_and_never_to_speakers():
         pick_output(OUTPUTS[:1], None)
     with pytest.raises(AudioDeviceError, match="not found"):
         pick_output(OUTPUTS, "Missing")
+
+
+def test_is_virtual_cable():
+    assert is_virtual_cable("CABLE Input (VB-Audio Virtual Cable)")
+    assert is_virtual_cable("cable input 16ch")
+    assert not is_virtual_cable("Speakers (Realtek(R) Audio)")
+    assert not is_virtual_cable(None)
 
 
 def test_input_defaults_to_system_default():

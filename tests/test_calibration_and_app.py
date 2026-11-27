@@ -4,11 +4,12 @@ from dataclasses import replace
 
 import pytest
 
-from lan_mic_suppressor.app import AppController
+from lan_mic_suppressor.app import AppController, describe_bind_error
 from lan_mic_suppressor.calibration import collect_samples, compute_bleed_offset
 from lan_mic_suppressor.config import AppConfig
 from lan_mic_suppressor.constants import SILENCE_DB
 from lan_mic_suppressor.dsp_gate import GateSnapshot, GateState
+from lan_mic_suppressor.network import derive_key
 
 # ---- calibration ----
 
@@ -65,7 +66,10 @@ def test_calibration_failures_explain_themselves(samples, fragment):
 
 
 def test_offset_is_capped_at_slider_maximum():
-    assert compute_bleed_offset(speech(0.0, -70.0, 30)).bleed_offset_db == 50.0
+    result = compute_bleed_offset(speech(0.0, -70.0, 30))
+    assert result.ok and result.bleed_offset_db == 50.0
+    assert result.capped and "maximum" in result.message
+    assert not compute_bleed_offset(speech(-10.0, -28.0, 30)).capped
 
 
 def test_collect_samples_rate_and_early_stop():
@@ -123,8 +127,33 @@ def test_port_in_use_is_reported_not_raised(controller):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as squatter:
         squatter.bind(("127.0.0.1", 0))
         controller.update(local_port=squatter.getsockname()[1])
+        port = squatter.getsockname()[1]
         assert not controller.start_network()
-        assert "Cannot open UDP port" in controller.network_error
+        # Says what happened and what to do, without the raw OS error text.
+        assert f"UDP port {port} is already in use" in controller.network_error
+        assert "Local Port" in controller.network_error
+        assert "WinError" not in controller.network_error
+
+
+def test_other_bind_errors_keep_the_os_reason():
+    message = describe_bind_error(50505, OSError(99999, "Something odd"))
+    assert message == "Cannot open UDP port 50505: Something odd"
+
+
+def test_update_changes_shared_key(controller):
+    assert controller.link._key is None
+    controller.update(shared_key="  hello  ")
+    assert controller.cfg.shared_key == "hello"
+    assert controller.link._key == derive_key("hello")
+    controller.update(shared_key="")
+    assert controller.link._key is None
+
+
+def test_controller_starts_with_the_saved_key(tmp_path):
+    cfg = replace(AppConfig(), local_port=free_port(), shared_key="k")
+    ctl = AppController(cfg, config_path=tmp_path / "config.json", bind_ip="127.0.0.1")
+    assert ctl.link._key == derive_key("k")
+    ctl.shutdown()
 
 
 def test_save_and_shutdown_persist_config(controller):

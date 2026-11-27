@@ -11,6 +11,7 @@ from pathlib import Path
 APP_DIR_NAME = "lan-mic-crosstalk-suppressor"
 
 SUPPRESSION_MODES = ("mute", "duck")
+SHARED_KEY_MAX_LENGTH = 128
 
 
 @dataclass
@@ -27,6 +28,7 @@ class AppConfig:
     peer_port: int = 50505
     send_rate_hz: float = 100.0
     peer_timeout_s: float = 0.2
+    shared_key: str = ""  # same text on both PCs signs the level packets; empty = unsigned
 
     # --- differential gate (spec section 4) ---
     bleed_offset_db: float = 18.0
@@ -36,6 +38,7 @@ class AppConfig:
     local_threshold_db: float = -45.0
     suppression_mode: str = "mute"
     duck_gain_db: float = -30.0
+    calibrated: bool = False  # set once Auto Calibrate Bleed has succeeded
 
     # --- envelope ---
     attack_ms: float = 3.0
@@ -82,6 +85,8 @@ def _coerce(name: str, value, default):
         return value if isinstance(value, str) and value else None
     if name == "suppression_mode":
         return value if value in SUPPRESSION_MODES else default
+    if name == "shared_key":
+        return value.strip()[:SHARED_KEY_MAX_LENGTH] if isinstance(value, str) else default
     if isinstance(default, bool):
         return value if isinstance(value, bool) else default
     if isinstance(default, str):
