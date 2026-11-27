@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lan-mic-crosstalk-suppressor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dual-PC smart gate: mute microphone bleed from the person sitting next to you, coordinated over LAN UDP."
 readme = "README.md"
 license = { file = "LICENSE" }
