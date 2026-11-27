@@ -146,6 +146,10 @@ class PeerLink:
         """Actual bound port (differs from the requested one when that was 0)."""
         return self._sock.getsockname()[1] if self._sock else self._bind[1]
 
+    def set_local_port(self, port: int) -> None:
+        """Takes effect at the next start()."""
+        self._bind = (self._bind[0], port)
+
     def set_peer(self, peer_ip: str, peer_port: int) -> None:
         self._peer = (peer_ip, peer_port) if peer_ip else None
         self._last_seq = None

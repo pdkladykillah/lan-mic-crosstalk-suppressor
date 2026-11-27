@@ -1,4 +1,4 @@
-"""Headless entry point (milestone 1). The GUI arrives in milestone 2."""
+"""Entry point: GUI by default, `--headless` for a console-only engine."""
 
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
-from .audio_engine import AudioDeviceError, AudioEngine, list_devices
-from .config import load_config, save_config
-from .dsp_gate import GateParams, GateState, SmartGate
-from .network import PeerLink, get_local_ip
+from .app import AppController
+from .audio_engine import AudioDeviceError, list_devices
+from .config import load_config
+from .dsp_gate import GateState
+from .network import get_local_ip
 
 _BADGES = {
     GateState.OPEN: "MIC OPEN       ",
@@ -24,17 +25,19 @@ _BADGES = {
 def _parse_args(argv):
     parser = argparse.ArgumentParser(
         prog="lan_mic_suppressor",
-        description="LAN Mic Crosstalk Suppressor (headless engine)",
+        description="LAN Mic Crosstalk Suppressor",
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
+    parser.add_argument("--headless", action="store_true", help="run in the console without the GUI")
     parser.add_argument("--config", type=Path, help="path to config.json")
     parser.add_argument("--input", help="input device name (or part of it)")
     parser.add_argument("--output", help="output device name (default: 'CABLE Input')")
     parser.add_argument("--peer", help="IP address of the other PC")
     parser.add_argument("--local-port", type=int)
     parser.add_argument("--peer-port", type=int)
-    parser.add_argument("--duration", type=float, default=0.0, help="stop after N seconds (0 = run until Ctrl+C)")
+    parser.add_argument("--bind", default="0.0.0.0", metavar="IP", help="local address to listen on (default: all interfaces)")
+    parser.add_argument("--duration", type=float, default=0.0, help="headless: stop after N seconds (0 = until Ctrl+C)")
     parser.add_argument("--save", action="store_true", help="write the options above into the config file")
     return parser.parse_args(argv)
 
@@ -60,43 +63,14 @@ def _set_timer_resolution(enable: bool) -> None:
     (winmm.timeBeginPeriod if enable else winmm.timeEndPeriod)(1)
 
 
-def main(argv=None) -> int:
-    args = _parse_args(argv)
-    if args.list_devices:
-        _print_devices()
-        return 0
-
-    cfg = load_config(args.config)
-    overrides = {
-        "input_device": args.input,
-        "output_device": args.output,
-        "peer_ip": args.peer,
-        "local_port": args.local_port,
-        "peer_port": args.peer_port,
-    }
-    cfg = replace(cfg, **{k: v for k, v in overrides.items() if v is not None}).validated()
-    if args.save:
-        print(f"Saved config: {save_config(cfg, args.config)}")
-
-    gate = SmartGate(GateParams.from_config(cfg))
-    link = PeerLink(
-        local_port=cfg.local_port,
-        peer_ip=cfg.peer_ip,
-        peer_port=cfg.peer_port,
-        send_rate_hz=cfg.send_rate_hz,
-        timeout_s=cfg.peer_timeout_s,
-    )
-    engine = AudioEngine(gate, link)
-
-    _set_timer_resolution(True)
+def _run_headless(controller: AppController, duration: float) -> int:
+    cfg, gate, link, engine = controller.cfg, controller.gate, controller.link, controller.engine
     try:
-        try:
-            link.start()
-        except OSError as exc:
-            print(f"Cannot bind UDP port {cfg.local_port}: {exc}", file=sys.stderr)
+        if not controller.start_network():
+            print(controller.network_error, file=sys.stderr)
             return 2
         try:
-            engine.start(cfg)
+            controller.start_engine()
         except AudioDeviceError as exc:
             print(f"Audio error: {exc}", file=sys.stderr)
             return 2
@@ -108,7 +82,7 @@ def main(argv=None) -> int:
         print(f"This PC: {get_local_ip()}:{cfg.local_port}   Peer: {cfg.peer_ip or '(not set)'}:{cfg.peer_port}")
         print("Ctrl+C to stop.")
 
-        deadline = time.monotonic() + args.duration if args.duration > 0 else None
+        deadline = time.monotonic() + duration if duration > 0 else None
         while deadline is None or time.monotonic() < deadline:
             time.sleep(0.25)
             snap = gate.snapshot
@@ -127,8 +101,43 @@ def main(argv=None) -> int:
         pass
     finally:
         print()
-        engine.stop()
-        link.stop()
-        _set_timer_resolution(False)
+        controller.shutdown()
     print(f"Packets: sent {link.packets_sent}, received {link.packets_received}, dropped {link.packets_dropped}")
     return 0
+
+
+def main(argv=None) -> int:
+    args = _parse_args(argv)
+    if args.list_devices:
+        _print_devices()
+        return 0
+
+    cfg = load_config(args.config)
+    overrides = {
+        "input_device": args.input,
+        "output_device": args.output,
+        "peer_ip": args.peer,
+        "local_port": args.local_port,
+        "peer_port": args.peer_port,
+    }
+    cfg = replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
+    controller = AppController(cfg, config_path=args.config, bind_ip=args.bind)
+    if args.save:
+        print(f"Saved config: {controller.save()}")
+
+    _set_timer_resolution(True)
+    try:
+        if args.headless:
+            return _run_headless(controller, args.duration)
+        try:
+            from .gui import run_gui
+        except ImportError as exc:
+            print(
+                f"GUI dependencies are missing ({exc}). Install them with "
+                "'pip install customtkinter pystray Pillow' or run with --headless.",
+                file=sys.stderr,
+            )
+            return 2
+        return run_gui(controller)
+    finally:
+        _set_timer_resolution(False)

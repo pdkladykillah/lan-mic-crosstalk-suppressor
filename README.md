@@ -10,62 +10,63 @@ Hai máy Windows đặt sát nhau, cùng mạng LAN, cùng dùng Discord: khi m�
 
 ## Trạng thái
 
-| Giai đoạn | Nội dung | Trạng thái |
-|---|---|---|
-| 1 | Engine âm thanh, giao thức UDP, thuật toán gate, chạy bằng dòng lệnh | Xong |
-| 2 | Giao diện (VU meter, thanh trượt), hiệu chuẩn tự động Bleed Offset | Chưa làm |
-| 3 | System tray, đóng gói `.exe` | Chưa làm |
+Đủ ba giai đoạn của spec: engine + UDP + gate, giao diện + hiệu chuẩn tự động, system tray + đóng gói `.exe`. **Chưa thử nghiệm với hai máy thật và VB-CABLE**; xem [Hạn chế đã biết](#hạn-chế-đã-biết).
 
 ## Cài đặt
 
-Cần Python 3.10 trở lên và [VB-CABLE](https://vb-audio.com/Cable/) trên **cả hai máy**.
+Cần [VB-CABLE](https://vb-audio.com/Cable/) trên **cả hai máy**, và Python 3.10 trở lên nếu chạy từ mã nguồn.
 
 ```powershell
 git clone <repo-url>
 cd lan-mic-crosstalk-suppressor
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m lan_mic_suppressor
 ```
 
-## Chạy
+Hoặc tạo một file `.exe` duy nhất, không cần cài Python trên máy chạy:
 
 ```powershell
-# Xem tên thiết bị âm thanh
-.\.venv\Scripts\python.exe -m lan_mic_suppressor --list-devices
-
-# Máy A (IP máy B là 192.168.1.20). --save ghi lại lựa chọn cho lần sau.
-.\.venv\Scripts\python.exe -m lan_mic_suppressor --peer 192.168.1.20 --input "Microphone" --save
+powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1   # ra dist\LanMicSuppressor.exe
 ```
 
-Chạy lệnh tương tự trên máy B với `--peer` là IP máy A. Chương trình in IP của máy đang chạy khi khởi động.
+## Thiết lập lần đầu (làm trên cả hai máy)
 
-- Bỏ `--output` thì chương trình tự tìm thiết bị có tên `CABLE Input`. Nếu không có, chương trình dừng chứ không phát ra loa (phát mic ra loa sẽ gây hú).
-- Trong Discord: **Input Device** chọn `CABLE Output (VB-Audio Virtual Cable)`.
-- Mỗi máy cần cho phép UDP vào cổng `50505`. Lần chạy đầu Windows Firewall sẽ hỏi; hoặc tạo rule bằng PowerShell quyền admin:
+1. **Input** chọn mic thật. **Output** chọn `CABLE Input (VB-Audio Virtual Cable)`. Nếu chưa chọn Output và máy không có VB-CABLE, engine sẽ không chạy, vì phát mic ra loa sẽ gây hú.
+2. Mục **LAN**: gõ IP của máy kia vào **Peer IP** (IP của máy này hiện ở dòng **This PC**), bấm **Apply**.
+3. Bấm **Start Engine**. Khi cả hai máy đã chạy, dòng trạng thái chuyển sang `Connected (Online)`.
+4. Trong Discord: **Input Device** chọn `CABLE Output (VB-Audio Virtual Cable)`.
+5. Bấm **Auto Calibrate Bleed**: bạn im lặng, người bên cạnh nói to vào mic của họ trong 5 giây. Ứng dụng tự điền **Bleed Offset**. Làm lại bước này trên máy kia.
 
-  ```powershell
-  netsh advfirewall firewall add rule name="LAN Mic Suppressor" dir=in action=allow protocol=UDP localport=50505 remoteip=localsubnet
-  ```
+Mỗi máy cần cho phép UDP vào cổng `50505`. Lần chạy đầu Windows Firewall sẽ hỏi; hoặc tạo rule bằng PowerShell quyền admin:
 
-Dòng trạng thái khi chạy:
-
-```text
-CROSSTALK MUTED | local  -31.2 dB | peer  -12.4 dB (online ) | bleed<=  -26.4 dB | xruns 0
+```powershell
+netsh advfirewall firewall add rule name="LAN Mic Suppressor" dir=in action=allow protocol=UDP localport=50505 remoteip=localsubnet
 ```
+
+Bấm X trên cửa sổ sẽ thu ứng dụng xuống system tray và engine vẫn chạy. Thoát hẳn bằng **Quit** trong menu của biểu tượng tray.
+
+## Đọc giao diện
+
+| Huy hiệu | Nghĩa |
+|---|---|
+| `MIC OPEN` (xanh) | Mic đang mở |
+| `LOCAL GATE` (xám) | Bạn đang im lặng, noise gate đóng |
+| `CROSSTALK MUTED` (cam) | Mic đang thu tiếng của người bên cạnh, bị đóng |
+
+Trên thanh **Local Mic**: vạch trắng là ngưỡng noise gate, vạch vàng là mức tiếng lọt dự kiến. Mức mic nằm bên trái vạch vàng trong lúc người kia nói thì bị coi là tiếng lọt. Trên thanh **Remote Peer**: vạch vàng là ngưỡng kích hoạt.
 
 ## Tinh chỉnh
 
-Cấu hình nằm ở `%APPDATA%\lan-mic-crosstalk-suppressor\config.json` (tạo ra khi chạy với `--save`). Giá trị ngoài khoảng cho phép sẽ được kéo về giới hạn.
-
-| Khóa | Mặc định | Ý nghĩa |
+| Thanh trượt | Mặc định | Ý nghĩa |
 |---|---|---|
-| `bleed_offset_db` | 18 | Người bên kia nói thì mic bên kia to hơn mic này bao nhiêu dB. Đo bằng cách để người bên kia nói to, mình im lặng, lấy `peer` trừ `local` trên dòng trạng thái. |
-| `safety_margin_db` | 4 | Cộng thêm vào mức lọt dự kiến. Tăng nếu vẫn lọt tiếng, giảm nếu mic mình bị cắt khi hai người cùng nói. |
-| `remote_threshold_db` | -35 | Người bên kia phải to hơn mức này mới xét là có thể gây lọt. |
-| `local_gate_enabled`, `local_threshold_db` | true, -45 | Noise gate thường cho mic của mình. |
-| `suppression_mode`, `duck_gain_db` | `mute`, -30 | `mute` tắt hẳn; `duck` chỉ giảm âm lượng. |
-| `attack_ms` / `hold_ms` / `release_ms` | 3 / 150 / 50 | Thời gian đóng, giữ đóng, mở lại. |
-| `lookahead_ms` | 10 | Trễ tín hiệu ra để gate đóng trước khi tiếng lọt đi qua. Cộng thẳng vào độ trễ tổng. |
+| Bleed Offset | 18 dB | Người bên kia nói thì mic của họ to hơn mic của bạn bao nhiêu dB. Nên để Auto Calibrate điền. |
+| Safety Margin | 4 dB | Cộng thêm vào mức lọt dự kiến. Tăng nếu vẫn lọt tiếng, giảm nếu mic bạn bị cắt khi hai người cùng nói. |
+| Remote Trigger Threshold | -35 dB | Người bên kia phải to hơn mức này mới xét là có thể gây lọt. |
+| Local Noise Gate | bật, -45 dB | Noise gate thường cho mic của bạn. |
+| Suppression Mode / Ducking Level | Full Mute / -30 dB | Tắt hẳn, hoặc chỉ giảm âm lượng. |
+| Hold Time | 150 ms | Giữ đóng thêm sau khi tiếng lọt dứt, để chặn tiếng vang trong phòng. |
+| Lookahead | 10 ms | Trễ tín hiệu ra để gate đóng trước khi tiếng lọt đi qua. Cộng thẳng vào độ trễ tổng. |
 
 Quy tắc quyết định, với `expected = peer - bleed_offset + safety_margin`:
 
@@ -75,17 +76,30 @@ Quy tắc quyết định, với `expected = peer - bleed_offset + safety_margin
 
 Nếu máy bên kia tắt app hoặc mất mạng quá 0,2 giây, mức `peer` được coi là im lặng và mic hoạt động như bình thường.
 
+Cấu hình tự lưu ở `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. File này còn có `attack_ms` (3), `release_ms` (50), `local_hold_ms` (200), `block_size` (480), `send_rate_hz` (100), `peer_timeout_s` (0,2) không có trên giao diện.
+
+## Dòng lệnh
+
+```powershell
+python -m lan_mic_suppressor --list-devices
+python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone" --save
+```
+
+`--headless` chạy engine trong console, không mở giao diện. `--bind IP` chỉ nghe UDP trên một card mạng. `--config PATH` dùng file cấu hình khác.
+
 ## Hạn chế đã biết
 
-- Độ trễ do PortAudio báo trên máy phát triển (WASAPI shared, mic laptop tích hợp) là khoảng 22 ms vào + 32 ms ra, cao hơn mục tiêu 20 ms. Con số này phụ thuộc thiết bị và chưa được đo với VB-CABLE.
-- `hold_ms` áp dụng cho mọi lần rời trạng thái đóng. Nếu bạn bắt đầu nói đúng lúc người bên kia đang nói to, đầu câu của bạn có thể bị cắt tối đa `hold_ms`.
-- Chưa thử nghiệm với hai máy thật.
+- Chưa thử nghiệm với hai máy thật và chưa thử với VB-CABLE. Mọi kiểm tra đến giờ dùng một peer giả lập trên loopback và một thiết bị ra ảo khác.
+- Độ trễ do PortAudio báo trên máy phát triển (WASAPI, mic laptop tích hợp) là khoảng 22 ms vào + 32 ms ra, cao hơn mục tiêu 20 ms của spec. Con số này phụ thuộc thiết bị.
+- Hold Time áp dụng cho mọi lần rời trạng thái đóng. Nếu bạn bắt đầu nói đúng lúc người bên kia đang nói to, đầu câu của bạn có thể bị cắt tối đa bằng Hold Time.
+- Chưa có Auto-Discover Peer; phải gõ IP.
+- File `.exe` chưa được ký số.
 
 ## Phát triển
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest          # test (không cần card âm thanh)
-.\.venv\Scripts\python.exe tools\bench_gate.py # thời gian xử lý mỗi block
+.\.venv\Scripts\python.exe -m pytest           # test, không cần card âm thanh
+.\.venv\Scripts\python.exe tools\bench_gate.py  # thời gian xử lý mỗi block
 ```
 
 | Module | Vai trò |
@@ -93,8 +107,13 @@ Nếu máy bên kia tắt app hoặc mất mạng quá 0,2 giây, mức `peer` �
 | `dsp_gate.py` | Quy tắc quyết định, hold, gain ramp, delay line lookahead |
 | `network.py` | Gói UDP 9 byte (`version:u8`, `sequence:u32`, `level_db:f32`, little-endian), timeout, bỏ gói sai thứ tự |
 | `audio_engine.py` | Stream WASAPI: mic -> gate -> cable |
+| `calibration.py` | Tính Bleed Offset từ 5 giây mẫu |
 | `config.py` | Mặc định, kiểm tra giá trị, đọc/ghi JSON |
-| `main.py` | Dòng lệnh |
+| `app.py` | Nối các phần trên; dùng chung cho GUI và dòng lệnh |
+| `gui.py`, `tray.py` | Giao diện customtkinter, biểu tượng tray |
+| `main.py` | Điểm vào |
+
+Audio callback không dùng lock, không log, không gọi socket. Nó trao đổi với luồng mạng và GUI qua phép gán tham chiếu và một ring buffer cấp phát sẵn.
 
 ## Giấy phép
 

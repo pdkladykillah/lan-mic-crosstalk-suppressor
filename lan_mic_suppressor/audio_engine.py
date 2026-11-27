@@ -64,6 +64,16 @@ def list_devices() -> tuple[list[DeviceInfo], list[DeviceInfo], int | None]:
     return inputs, outputs, default_input if default_input >= 0 else None
 
 
+def rescan_devices() -> None:
+    """Make PortAudio enumerate devices again (it caches the list at start-up).
+
+    Every stream must be closed first.
+    """
+    sd = _sounddevice()
+    sd._terminate()
+    sd._initialize()
+
+
 def find_device(devices: list[DeviceInfo], name: str) -> DeviceInfo | None:
     """Exact name match first, then case-insensitive substring."""
     for dev in devices:
@@ -131,8 +141,9 @@ class AudioEngine:
         return (lat_in * 1000.0, lat_out * 1000.0)
 
     def start(self, cfg) -> None:
-        if self._stream is not None:
+        if self.running:
             return
+        self.stop()  # clear a stream that died (e.g. device unplugged)
         sd = _sounddevice()
         inputs, outputs, default_input = list_devices()
         dev_in = pick_input(inputs, cfg.input_device, default_input)
