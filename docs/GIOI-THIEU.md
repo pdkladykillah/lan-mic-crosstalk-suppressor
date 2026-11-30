@@ -1,3 +1,5 @@
+**Tiếng Việt** | [English](INTRO.md)
+
 # LAN Mic Crosstalk Suppressor
 
 Ứng dụng giúp mic của bạn không thu tiếng người ngồi cạnh rồi phát vào Discord.
@@ -28,6 +30,7 @@ Huy hiệu trên cùng cho biết trạng thái mic:
 - **ĐANG CHẶN TIẾNG LỌT** (cam): chỉ người bên cạnh nói, mic của bạn bị đóng để không lọt tiếng họ.
 
 Bấm X thì app thu xuống khay đồng hồ và vẫn chạy. Muốn thoát hẳn: chuột phải icon → Thoát.
+Mở lại app khi nó đang chạy thì cửa sổ cũ hiện lên, không mở bản thứ hai.
 
 ## Nâng cao
 

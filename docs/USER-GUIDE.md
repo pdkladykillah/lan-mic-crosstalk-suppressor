@@ -1,0 +1,183 @@
+[Tiếng Việt](HUONG-DAN-SU-DUNG.md) | **English**
+
+# LAN Mic Crosstalk Suppressor user guide
+
+When two people sit next to each other and both talk on Discord, one person's microphone picks up the other person's voice. This app runs on **both PCs**: the two PCs tell each other their microphone level over the LAN, and the PC that is only picking up bleed closes its own microphone.
+
+This guide is written for version **0.3.0**. Version 0.2.0 has been briefly tested on two real PCs with VB-CABLE. The new parts of 0.3.0 (automatic discovery, automatic tuning, self-update) have only been tested on one PC with a simulated "other PC". If anything doesn't match, please report it as described in [Reporting results](#reporting-results).
+
+The images in this document are staged: IP addresses, PC names and device names are examples.
+
+The app has a short built-in guide: press the **Help** button in the top right corner. The **VI / EN** button below it changes the language; the first time, the app picks Vietnamese automatically if Windows is set to Vietnamese.
+
+## What you need on each PC
+
+| What you need | Notes |
+|---|---|
+| Windows 10 or 11, with a microphone | |
+| Both PCs on the same LAN | Same router or same switch |
+| VB-CABLE | Download from https://vb-audio.com/Cable/. Unzip it, run the installer as Administrator, then restart the PC. |
+| `LanMicSuppressor.exe` | Download from the [Releases](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/releases) page. No need to install Python. |
+
+The `.exe` file is not digitally signed, so Windows may show a SmartScreen warning the first time you open it.
+
+**Using version 0.2.0?** Version 0.2.0 cannot update itself, so download 0.3.0 by hand once and copy it over the old file. Your settings are kept. From 0.3.0 on, the app tells you itself when a new version is available.
+
+## First-time setup
+
+Do this on **both PCs**. The **First-time setup** strip just below the status bar shows which steps are still missing and hides itself once all three are done.
+
+![First launch: looking for the other PC](images/en/01-mo-lan-dau.png)
+
+### 1. Choose the audio devices
+
+- **Input**: your real microphone.
+- **Output**: `CABLE Input (VB-Audio Virtual Cable)`. On a PC with VB-CABLE installed, this box is preselected.
+
+If the Output box says `Select output (VB-CABLE not found)`, the PC does not have VB-CABLE yet: install it, then press **Refresh Devices**. Don't choose speakers or headphones as the Output, because your voice will be played on them; the app shows a yellow warning line if you do.
+
+### 2. Connect to the other PC
+
+Open the app on both PCs. The two PCs **find each other automatically** on the LAN:
+
+- Only one other PC: the app connects automatically, and the last line of the LAN section reads `Connected to <name of the other PC>`.
+- Several PCs running the app: click the arrow in the **Peer IP** box and choose the right PC name.
+- Nothing found (some routers or company networks block this kind of discovery): type the address shown on the **This PC** line of the other PC into the **Peer IP** box, then press **Apply**.
+
+### 3. Allow it through Windows Firewall
+
+On the first run, Windows Firewall asks whether to let the app use the network. Allow it on private networks (Private). If you clicked deny by mistake, open PowerShell as Administrator and run:
+
+```powershell
+netsh advfirewall firewall add rule name="LAN Mic Suppressor" dir=in action=allow protocol=UDP localport=45505,45506,47505,47506,50505,50506 remoteip=localsubnet
+```
+
+The app uses port 50505 to send microphone levels and 45506 to find the other PC. If Windows has reserved a port (usually because of Hyper-V or WSL), the app switches to a backup port automatically and reports it on the bottom line.
+
+### 4. Press Start Engine
+
+Press **Start Engine** on both PCs. The **Remote Peer** meter starts moving with the voice of the person next to you.
+
+### 5. Choose the microphone in Discord
+
+In Discord, open the voice settings and set **Input Device** to `CABLE Output (VB-Audio Virtual Cable)`. From now on Discord hears your voice through the app, not directly from the microphone.
+
+### 6. Calibrate
+
+When the two PCs are connected and running, the setup strip shows the **Calibrate now** button.
+
+![The app invites you to calibrate](images/en/02-moi-hieu-chuan.png)
+
+![The calibration window](images/en/03-hieu-chuan.png)
+
+1. You stay silent.
+2. The person next to you talks loudly into their own microphone, continuously for 5 seconds.
+3. Press **Start (5 s)** just before they start talking.
+
+The app measures how many dB louder their voice is on their microphone than on yours, and sets that number as the **Bleed Offset**. The **Undo** button restores the old value. Then swap roles and do it again on the other PC.
+
+If you don't want to calibrate, press **Skip**: automatic mode still learns gradually while you use the app, just more slowly.
+
+If the result says `the maximum`, your microphone hears almost nothing of the other person: check that the Input box is the right device and that the microphone is not muted.
+
+## After setup: let the app take care of it
+
+The **Adjust automatically** switch is on by default. While the two of you talk, the app measures:
+
+- the background noise level of each microphone, to set **Local Noise Gate** and **Remote Trigger Threshold**;
+- how much of the neighbour's voice leaks into your microphone, to gradually adjust **Bleed Offset**.
+
+Each time, the app changes only one small step, at most once every 10 seconds, so there are no sudden changes. Press **Show all settings** to see the values in use; while automatic mode is on, these three sliders are greyed out and cannot be dragged. Turn the switch off if you want to adjust them yourself.
+
+The way the app estimates Bleed Offset has only been tested with simulated data, not yet with real voices. If bleed still gets through after a few minutes of talking, press **Auto Calibrate Bleed** again and report the result.
+
+## Quick test
+
+| What you do | Expected result on your PC |
+|---|---|
+| Both silent | `LOCAL GATE` (grey) |
+| Only you talk | `MIC OPEN` (green); people in Discord hear you clearly |
+| Only the person next to you talks | `CROSSTALK MUTED` (orange); people in Discord do **not** hear their voice through your microphone |
+| Both talk at once | `MIC OPEN`; people in Discord hear both of you |
+| The person next to you closes the app | After about 0.2 seconds the LAN line changes to `Peer Offline (Timeout)`; your microphone works as normal |
+
+## Reading the screen
+
+![Running, the person next to you is talking](images/en/04-dang-chay.png)
+
+- **Status bar** at the top: `MIC OPEN`, `LOCAL GATE`, `CROSSTALK MUTED` or `ENGINE STOPPED`.
+- **Local Mic**: your microphone level. The white line is the noise gate threshold. The yellow line is the expected bleed level; when the other person is talking and your microphone level is to the left of the yellow line, the app treats it as bleed and closes the microphone.
+- **Remote Peer**: the microphone level of the person next to you. The white line is the threshold: they must be louder than this before they are considered able to cause bleed.
+- **Bottom line**: latency (`latency`), the number of audio dropouts (`xruns`), the number of packets sent and received.
+
+Errors appear right next to what caused them: audio device errors below the Output box, network errors at the bottom of the LAN section.
+
+## Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| You still hear the neighbour's voice leaking through | Press **Auto Calibrate Bleed** again. If it still leaks, turn off **Adjust automatically** and raise **Safety Margin** 1 dB at a time. |
+| You are cut off when both of you talk | Lower **Safety Margin**. |
+| The start of your sentence is lost right after the other person stops talking | Lower **Hold Time**. |
+| A short "click" leaks through when the other person starts talking | Raise **Lookahead** (in exchange, your voice is delayed by exactly that amount). |
+| The LAN line stays at `Looking for the other PC` | Has the app been opened on the other PC? If so, the network may block automatic discovery: type the IP as in step 2. |
+| The LAN line stays at `Peer Offline (Timeout)` | Has the other PC pressed Start Engine; is the Peer IP correct; Windows Firewall on both PCs (step 3). |
+| The LAN line says the UDP port is already in use | The app is open twice, or another program uses that port. Close the extra copy, or open **Show advanced** in the LAN section and change the port. |
+| The LAN line says the Shared Key differs | Type the same string into **Shared Key** on both PCs, or leave both empty. |
+| People in Discord can't hear you | The Input Device in Discord must be `CABLE Output`, and the status bar must not be `ENGINE STOPPED`. |
+| Crackling, choppy audio, `xruns` keeps rising | Close some heavy programs. If it still happens, write down the number and report it. |
+
+Hover over the name of each setting to see a short explanation.
+
+## Other options
+
+![All settings and the advanced network section](images/en/05-tat-ca-thong-so.png)
+
+- **Suppression Mode**: `Full Mute` turns the microphone off when bleed is detected; `Ducking` only turns it down by the **Ducking Level**.
+- **UDP ports**: default `50505 / 50505`. Change them only if the port is taken.
+- **Shared Key**: optional. Type the same string on both PCs so that every packet carries a signature; then other machines on the network cannot fake the microphone level of the person next to you. Both PCs must have the key, or both must leave it empty.
+- **Find the other PC automatically**: so that the two PCs can find each other, the app sends your **computer name** to every machine on the same LAN, once a second. Untick it if you don't want that; you then have to type the IP.
+
+## Updates
+
+Each time it opens, the app asks GitHub whether there is a new version. This request contains only the app's name and version. When a new version is available, a notification strip appears with an **Update** button:
+
+1. The app downloads the new version to the same folder and checks its SHA-256 hash.
+2. It renames the running file to `LanMicSuppressor.exe.old` and puts the new file in its place.
+3. It closes and opens the new version by itself; the new version deletes the `.old` file.
+
+If the `.exe` file is in a read-only folder (for example `C:\Program Files`), the app cannot replace itself and will tell you to download from the Releases page. To turn off the check, untick **Check for updates when the app starts** in the Help window.
+
+## Using the keyboard
+
+`Tab` moves through buttons, switches, menus and input boxes; the focused button has a bright border.
+
+| Key | Action |
+|---|---|
+| `Space` or `Enter` | Press a button, toggle a switch or checkbox, open a menu |
+| `←` `→` | Move a slider one step; change Suppression Mode and the language |
+| `PageUp` `PageDown` | Move a slider ten steps |
+| `Home` `End` | Slider to minimum, maximum |
+| `↓` in the Peer IP box | Open the list of PCs found |
+| `Enter` / `Esc` in the calibration window | Start measuring / close the window |
+
+## Minimize, quit, uninstall
+
+- Press **X**: the app minimizes to the system tray (next to the clock) and **keeps processing the microphone**. Click the icon to open it again.
+- Opening the app again (from the Desktop or Start menu) while it is running brings up the existing window instead of a second copy.
+- Quit completely: right-click the icon in the system tray and choose **Quit**. After quitting, Discord no longer receives sound from `CABLE Output`; to use the microphone normally, change the Input Device in Discord back to the real microphone.
+- Settings are saved automatically to `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Delete this file to return to the defaults.
+- Uninstall: delete the `.exe` file and the `%APPDATA%\lan-mic-crosstalk-suppressor` folder.
+
+## Reporting results
+
+When testing, the following information helps fix problems fastest:
+
+1. Which step in this document did not match what actually happened.
+2. Whether the two PCs found each other automatically.
+3. The results of the five rows in the [Quick test](#quick-test) table on each PC.
+4. The **Bleed Offset** value right after calibration, and after about 10 minutes of use in automatic mode.
+5. The bottom line of the window: `latency`, `xruns`, `UDP sent / received`.
+6. A screenshot of the window when the problem happened.
+
+Send it through the project's [Issues](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/issues) page.

@@ -1,3 +1,5 @@
+**Tiếng Việt** | [English](USER-GUIDE.md)
+
 # Hướng dẫn sử dụng LAN Mic Crosstalk Suppressor
 
 Hai người ngồi cạnh nhau cùng nói chuyện trên Discord thì micro của người này thu lọt giọng người kia. Ứng dụng này chạy trên **cả hai máy**: hai máy báo cho nhau mức âm lượng micro qua mạng LAN, và máy nào đang chỉ thu tiếng lọt thì tự đóng micro của mình.
@@ -162,6 +164,7 @@ Nếu file `.exe` nằm trong thư mục chỉ đọc (ví dụ `C:\Program File
 ## Thu nhỏ, thoát, gỡ bỏ
 
 - Bấm **X**: ứng dụng thu xuống khay hệ thống (cạnh đồng hồ) và **vẫn xử lý micro**. Bấm vào biểu tượng để mở lại.
+- Mở lại ứng dụng (từ Desktop hay menu Start) khi nó đang chạy: cửa sổ đang có sẽ hiện lên, không mở thêm bản thứ hai.
 - Thoát hẳn: chuột phải vào biểu tượng ở khay hệ thống, chọn **Thoát**. Sau khi thoát, Discord không còn nhận được tiếng từ `CABLE Output`; muốn dùng micro bình thường thì đổi Input Device trong Discord về micro thật.
 - Cài đặt được lưu tự động ở `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Xóa file này để trở về mặc định.
 - Gỡ bỏ: xóa file `.exe` và thư mục `%APPDATA%\lan-mic-crosstalk-suppressor`.

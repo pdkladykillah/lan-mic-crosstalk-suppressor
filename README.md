@@ -1,3 +1,5 @@
+**Tiếng Việt** | [English](README.en.md)
+
 # LAN Mic Crosstalk Suppressor
 
 Hai máy Windows đặt sát nhau, cùng mạng LAN, cùng dùng Discord: khi một người nói to, mic của máy bên cạnh thu lọt tiếng. Ứng dụng này chạy trên cả hai máy, trao đổi mức âm lượng mic qua UDP nội bộ, và tự đóng mic của máy đang bị lọt tiếng trước khi âm thanh đi vào Discord qua micro ảo (VB-CABLE).
@@ -50,6 +52,8 @@ netsh advfirewall firewall add rule name="LAN Mic Suppressor" dir=in action=allo
 ```
 
 Bấm X trên cửa sổ sẽ thu ứng dụng xuống system tray và engine vẫn chạy; lần đầu có thông báo nhắc. Thoát hẳn bằng **Quit** trong menu của biểu tượng tray.
+
+Mỗi phiên Windows chỉ chạy một bản: mở ứng dụng khi đã có bản đang chạy (kể cả đang ở tray) thì cửa sổ của bản đó hiện lên, không mở bản thứ hai. Hai bản cùng chạy sẽ cùng phát vào VB-CABLE và Windows trộn hai luồng lại. `--headless` và `--list-devices` không bị giới hạn.
 
 ## Đọc giao diện
 
@@ -163,6 +167,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `ui_logic.py` | Kiểm tra ô nhập, các bước thiết lập (không dùng Tk, có test) |
 | `ui_theme.py`, `ui_widgets.py` | Bảng màu; thanh mức âm lượng, tooltip, hỗ trợ bàn phím, hàng thanh trượt |
 | `gui.py`, `calibration_dialog.py`, `help_window.py`, `tray.py` | Cửa sổ chính, hiệu chuẩn, hướng dẫn, biểu tượng tray |
+| `icon.py`, `single_instance.py` | Icon vẽ bằng mã; chỉ cho chạy một cửa sổ mỗi phiên Windows |
 | `main.py` | Điểm vào |
 
 Audio callback không dùng lock, không log, không gọi socket. Nó trao đổi với luồng mạng và GUI qua phép gán tham chiếu và một ring buffer cấp phát sẵn.

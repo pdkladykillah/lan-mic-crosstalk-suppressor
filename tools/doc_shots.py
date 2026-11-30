@@ -6,7 +6,8 @@ The pictures are staged so they can be published: this PC's address is a
 documentation address, the device names are examples, and the other PC
 ("DESKTOP-B") is simulated on loopback. The engine runs on a silent output
 device (--output) while the window shows VB-CABLE's name. Interface language
-is Vietnamese.
+is Vietnamese; `--lang en` writes the same pictures in English to
+docs/images/en/ for docs/USER-GUIDE.md and docs/INTRO.md.
 """
 
 from __future__ import annotations
@@ -55,11 +56,14 @@ def stage(app) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="Steam Streaming Speakers", help="silent output device to run the engine on")
+    parser.add_argument("--lang", choices=("vi", "en"), default="vi",
+                        help="interface language; English pictures go to docs/images/en for the English docs")
     args = parser.parse_args()
-    DOCS.mkdir(parents=True, exist_ok=True)
-    for old in DOCS.glob("*.png"):
+    out = DOCS if args.lang == "vi" else DOCS / "en"
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("*.png"):
         old.unlink()
-    ui_shots.OUT = DOCS
+    ui_shots.OUT = out
     shot, pump, free_port = ui_shots.shot, ui_shots.pump, ui_shots.free_port
     scratch = ui_shots.ROOT / "build" / "ui-shots"
     scratch.mkdir(parents=True, exist_ok=True)
@@ -73,7 +77,7 @@ def main() -> int:
     )
 
     port_a, port_b, disc_a, disc_b = free_port(), free_port(), free_port(), free_port()
-    cfg = replace(AppConfig(), output_device=args.output, local_port=port_a, language="vi")
+    cfg = replace(AppConfig(), output_device=args.output, local_port=port_a, language=args.lang)
     controller = AppController(
         cfg, config_path=scratch / "config-doc.json", bind_ip="127.0.0.1",
         discovery_port=disc_a, discovery_targets=[("127.0.0.1", disc_b)],
