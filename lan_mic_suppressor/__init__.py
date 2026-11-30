@@ -1,3 +1,3 @@
 """LAN Mic Crosstalk Suppressor: dual-PC differential smart gate."""
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"

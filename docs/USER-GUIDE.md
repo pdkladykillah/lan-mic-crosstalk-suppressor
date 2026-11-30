@@ -126,6 +126,8 @@ Errors appear right next to what caused them: audio device errors below the Outp
 | The LAN line says the Shared Key differs | Type the same string into **Shared Key** on both PCs, or leave both empty. |
 | People in Discord can't hear you | The Input Device in Discord must be `CABLE Output`, and the status bar must not be `ENGINE STOPPED`. |
 | Crackling, choppy audio, `xruns` keeps rising | Close some heavy programs. If it still happens, write down the number and report it. |
+| Calibration says `The peer was too quiet (peak -90 dB…)` | A number below about -85 dB means the microphone **on the other PC** picks up nothing: the mute switch on its headset or cable is on, or Windows has muted that microphone. The **Local Mic** bar on the other PC must move when they talk. |
+| Windows says `An Application Control policy has blocked this file`, or the update says Windows blocked the new version | Windows 11 **Smart App Control** blocks `.exe` files that are not code-signed. It is not about admin rights. Open **Windows Security → App & browser control → Smart App Control** to see its state. Turning Smart App Control off lets the app run, but on some Windows versions turning it back on requires reinstalling Windows, so think before you turn it off. |
 
 Hover over the name of each setting to see a short explanation.
 

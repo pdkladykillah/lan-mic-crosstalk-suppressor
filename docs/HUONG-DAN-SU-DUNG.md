@@ -126,6 +126,8 @@ Lỗi hiện ngay cạnh chỗ gây ra nó: lỗi thiết bị âm thanh nằm d
 | Dòng LAN báo Khóa chung khác nhau | Gõ cùng một chuỗi vào **Khóa chung** trên cả hai máy, hoặc để trống cả hai. |
 | Người trong Discord không nghe thấy bạn | Input Device trong Discord phải là `CABLE Output`, và thanh trạng thái không phải `ĐÃ DỪNG`. |
 | Tiếng rè, đứt quãng, `hụt tiếng` tăng dần | Đóng bớt chương trình nặng. Nếu vẫn bị, ghi lại con số và báo lại. |
+| Hiệu chuẩn báo `Máy kia nói quá nhỏ (to nhất -90 dB…)` | Con số dưới khoảng -85 dB nghĩa là micro **bên máy kia** không thu được gì: nút tắt mic trên tai nghe hoặc dây đang bật, hay Windows đang tắt tiếng micro đó. Thanh **Mic máy này** trên máy kia phải nhảy khi họ nói. |
+| Windows báo `An Application Control policy has blocked this file`, hoặc cập nhật báo Windows đã chặn bản mới | **Smart App Control** của Windows 11 chặn file `.exe` chưa được ký số. Không phải do thiếu quyền admin. Mở **Windows Security → App & browser control → Smart App Control** để xem trạng thái. Tắt Smart App Control thì app chạy được, nhưng trên một số bản Windows muốn bật lại phải cài lại Windows, nên hãy cân nhắc trước khi tắt. |
 
 Rê chuột lên tên mỗi thông số để xem giải thích ngắn.
 
