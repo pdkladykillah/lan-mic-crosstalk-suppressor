@@ -8,7 +8,7 @@ Hai máy Windows đặt sát nhau, cùng mạng LAN, cùng dùng Discord: khi m�
 [PC A] Mic A -> RMS/dB -> Differential Smart Gate -> CABLE Input -> Discord
 ```
 
-Chỉ muốn dùng, không cần đọc mã nguồn: xem [Hướng dẫn sử dụng](docs/HUONG-DAN-SU-DUNG.md) và tải `LanMicSuppressor.exe` ở trang [Releases](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/releases).
+Giới thiệu nhanh, có ảnh: [docs/GIOI-THIEU.md](docs/GIOI-THIEU.md). Chỉ muốn dùng, không cần đọc mã nguồn: xem [Hướng dẫn sử dụng](docs/HUONG-DAN-SU-DUNG.md) và tải `LanMicSuppressor.exe` ở trang [Releases](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/releases).
 
 ## Trạng thái
 
