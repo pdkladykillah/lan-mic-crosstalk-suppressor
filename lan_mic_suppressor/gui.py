@@ -25,6 +25,7 @@ from .calibration_dialog import CalibrationDialog
 from .dsp_gate import GateState
 from .help_window import HelpWindow
 from .icon import apply_window_icon
+from .single_instance import SingleInstance
 from .i18n import t
 from .network import get_local_ip
 from .ui_logic import parse_network_fields, peer_ip_from_choice, setup_steps
@@ -1106,9 +1107,11 @@ class App(ctk.CTk):
         )
 
 
-def run_gui(controller: AppController) -> int:
+def run_gui(controller: AppController, instance: SingleInstance | None = None) -> int:
     ctk.set_appearance_mode("dark")
     app = App(controller)
+    if instance is not None:
+        instance.listen(lambda: app.events.put("show"))  # a second copy was started
     controller.start_network()  # a failure is shown in the LAN panel
     try:
         from .tray import Tray
@@ -1125,6 +1128,8 @@ def run_gui(controller: AppController) -> int:
         if app.tray is not None:
             app.tray.stop()
         controller.shutdown()  # frees the UDP ports before a new copy starts
+    if instance is not None:
+        instance.release()  # or the updated copy would find us and exit
     if app.restart_exe is not None:
         updater.restart(app.restart_exe)
     return 0

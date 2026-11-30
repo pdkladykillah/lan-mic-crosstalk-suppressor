@@ -15,6 +15,7 @@ from .audio_engine import AudioDeviceError, list_devices
 from .config import load_config
 from .dsp_gate import GateState
 from .network import get_local_ip
+from .single_instance import SingleInstance
 
 _BADGES = {
     GateState.OPEN: "MIC OPEN       ",
@@ -152,6 +153,15 @@ def main(argv=None) -> int:
     if args.update:
         return _run_update()
 
+    instance = None
+    if not args.headless:
+        # One window per session: a second copy would mix a second stream into
+        # VB-CABLE. Bring the running copy to the front instead.
+        instance = SingleInstance()
+        if not instance.acquire():
+            instance.signal_existing()
+            return 0
+
     cfg = load_config(args.config)
     overrides = {
         "input_device": args.input,
@@ -180,6 +190,6 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
-        return run_gui(controller)
+        return run_gui(controller, instance)
     finally:
         _set_timer_resolution(False)
