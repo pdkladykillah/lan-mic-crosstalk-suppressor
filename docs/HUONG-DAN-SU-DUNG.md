@@ -1,10 +1,12 @@
 # Hướng dẫn sử dụng LAN Mic Crosstalk Suppressor
 
-Hai người ngồi cạnh nhau cùng nói chuyện trên Discord thì mic của người này thu lọt tiếng của người kia. Ứng dụng này chạy trên **cả hai máy**: hai máy báo cho nhau mức âm lượng mic qua mạng LAN, và máy nào đang chỉ thu tiếng lọt thì tự đóng mic của mình.
+Hai người ngồi cạnh nhau cùng nói chuyện trên Discord thì micro của người này thu lọt giọng người kia. Ứng dụng này chạy trên **cả hai máy**: hai máy báo cho nhau mức âm lượng micro qua mạng LAN, và máy nào đang chỉ thu tiếng lọt thì tự đóng micro của mình.
 
-> **Bản 0.2.0 chưa từng được thử trên hai máy thật với VB-CABLE.** Mọi kiểm tra đến nay dùng một máy và một "máy bên kia" giả lập. Ba chỗ trong tài liệu này viết theo hiểu biết chung, chưa được kiểm lại: các bước cài VB-CABLE, tên menu trong Discord, và hộp thoại của Windows Firewall. Nếu bước nào không khớp với thực tế, hãy ghi lại theo mục [Báo lại kết quả](#báo-lại-kết-quả).
+Hướng dẫn này viết cho bản **0.3.0**. Bản 0.2.0 đã được thử nhanh trên hai máy thật với VB-CABLE. Các phần mới của 0.3.0 (tự tìm máy, tự điều chỉnh, tự cập nhật) mới chỉ được thử trên một máy với một "máy bên kia" giả lập. Gặp chỗ nào không khớp, hãy báo lại theo mục [Báo lại kết quả](#báo-lại-kết-quả).
 
-Ảnh trong tài liệu là ảnh dàn dựng: địa chỉ IP và tên thiết bị là ví dụ.
+Ảnh trong tài liệu là ảnh dàn dựng: địa chỉ IP, tên máy và tên thiết bị là ví dụ.
+
+Ứng dụng có sẵn hướng dẫn ngắn: bấm nút **Hướng dẫn** ở góc trên bên phải. Nút **VI / EN** bên dưới đổi ngôn ngữ; lần đầu ứng dụng tự chọn tiếng Việt nếu Windows đang dùng tiếng Việt.
 
 ## Cần chuẩn bị trên mỗi máy
 
@@ -17,36 +19,42 @@ Hai người ngồi cạnh nhau cùng nói chuyện trên Discord thì mic của
 
 File `.exe` chưa được ký số, nên Windows có thể hiện cảnh báo SmartScreen khi mở lần đầu.
 
+**Đang dùng bản 0.2.0?** Bản 0.2.0 không tự cập nhật được, nên hãy tải 0.3.0 bằng tay một lần và chép đè lên file cũ. Cài đặt của bạn được giữ nguyên. Từ 0.3.0 trở đi ứng dụng tự báo khi có bản mới.
+
 ## Thiết lập lần đầu
 
-Làm lần lượt trên **cả hai máy**. Dải **First-time setup** ngay dưới thanh trạng thái cho biết còn thiếu bước nào và tự ẩn khi xong cả ba.
+Làm trên **cả hai máy**. Dải **Thiết lập lần đầu** ngay dưới thanh trạng thái cho biết còn thiếu bước nào và tự ẩn khi xong cả ba.
 
-![Lần mở đầu tiên](images/01-lan-dau.png)
+![Lần mở đầu tiên: đang tìm máy kia](images/01-mo-lan-dau.png)
 
 ### 1. Chọn thiết bị âm thanh
 
-- **Input**: micro thật của bạn.
-- **Output**: `CABLE Input (VB-Audio Virtual Cable)`. Máy đã cài VB-CABLE thì ô này được chọn sẵn.
+- **Micro**: micro thật của bạn.
+- **Đầu ra**: `CABLE Input (VB-Audio Virtual Cable)`. Máy đã cài VB-CABLE thì ô này được chọn sẵn.
 
-Nếu ô Output ghi `Select output (VB-CABLE not found)`, máy chưa có VB-CABLE: cài xong thì bấm **Refresh Devices**. Đừng chọn loa hay tai nghe làm Output, vì giọng bạn sẽ phát ra đó; ứng dụng hiện dòng cảnh báo màu vàng khi bạn làm vậy.
+Nếu ô Đầu ra ghi `Chọn đầu ra (chưa có VB-CABLE)` thì máy chưa có VB-CABLE: cài xong, bấm **Quét lại thiết bị**. Đừng chọn loa hay tai nghe làm Đầu ra, vì giọng bạn sẽ phát ra đó; ứng dụng hiện dòng cảnh báo màu vàng khi bạn làm vậy.
 
-### 2. Nhập địa chỉ máy kia
+### 2. Kết nối với máy kia
 
-Dòng **This PC** là địa chỉ của máy bạn đang ngồi. Đọc địa chỉ đó cho người bên cạnh; họ gõ vào ô **Peer IP** trên máy họ rồi bấm **Apply**. Bạn làm ngược lại với địa chỉ của họ.
+Mở ứng dụng trên cả hai máy. Hai máy **tự tìm thấy nhau** trong mạng LAN:
 
-Nút **Apply** có màu xanh khi còn thay đổi chưa áp dụng.
+- Chỉ có một máy kia: ứng dụng tự kết nối, dòng cuối mục Mạng LAN ghi `Đã kết nối với <tên máy kia>`.
+- Có nhiều máy đang chạy ứng dụng: bấm mũi tên ở ô **IP máy kia** rồi chọn đúng tên máy.
+- Không tìm thấy (một số router hoặc mạng công ty chặn kiểu tìm này): gõ địa chỉ ở dòng **Máy này** của máy kia vào ô **IP máy kia**, rồi bấm **Áp dụng**.
 
 ### 3. Cho phép qua Windows Firewall
 
 Lần đầu chạy, Windows Firewall hỏi có cho ứng dụng dùng mạng không. Hãy cho phép trên mạng riêng (Private). Nếu lỡ bấm từ chối, mở PowerShell bằng quyền Administrator và chạy:
 
 ```powershell
-netsh advfirewall firewall add rule name="LAN Mic Suppressor" dir=in action=allow protocol=UDP localport=50505 remoteip=localsubnet
+netsh advfirewall firewall add rule name="LAN Mic Suppressor" dir=in action=allow protocol=UDP localport=45505,45506,47505,47506,50505,50506 remoteip=localsubnet
 ```
 
-### 4. Bấm Start Engine
+Ứng dụng dùng cổng 50505 để gửi mức âm lượng và 45506 để tìm máy. Nếu Windows đã giữ riêng một cổng (thường do Hyper-V hoặc WSL), ứng dụng tự chuyển sang cổng dự phòng và báo ở dòng dưới cùng.
 
-Khi cả hai máy đã bấm **Start Engine**, dòng cuối mục LAN chuyển thành `Connected (Online)` màu xanh. Thanh **Remote Peer** bắt đầu nhảy theo giọng của người bên kia.
+### 4. Bấm Bắt đầu
+
+Bấm **Bắt đầu** trên cả hai máy. Thanh **Mic máy kia** bắt đầu nhảy theo giọng người bên cạnh.
 
 ### 5. Chọn micro trong Discord
 
@@ -54,80 +62,107 @@ Trong Discord, mở phần cài đặt giọng nói và chọn **Input Device** 
 
 ### 6. Hiệu chuẩn
 
-Bấm **Auto Calibrate Bleed**.
+Khi hai máy đã kết nối và đang chạy, dải thiết lập hiện nút **Hiệu chuẩn ngay**.
 
-![Cửa sổ hiệu chuẩn](images/04-calibrate.png)
+![Ứng dụng mời hiệu chuẩn](images/02-moi-hieu-chuan.png)
+
+![Cửa sổ hiệu chuẩn](images/03-hieu-chuan.png)
 
 1. Bạn im lặng.
 2. Người bên cạnh nói to vào micro của họ, liên tục trong 5 giây.
-3. Bấm **Start** ngay trước khi họ bắt đầu nói.
+3. Bấm **Bắt đầu (5 giây)** ngay trước khi họ nói.
 
-Ứng dụng đo xem giọng họ trên micro của họ to hơn trên micro của bạn bao nhiêu dB, rồi điền con số đó vào **Bleed Offset**. Nút **Undo** trả lại giá trị cũ. Sau đó đổi vai và làm lại trên máy kia.
+Ứng dụng đo xem giọng họ trên micro của họ to hơn trên micro của bạn bao nhiêu dB, rồi đặt con số đó làm **Độ chênh tiếng lọt**. Nút **Hoàn tác** trả lại giá trị cũ. Sau đó đổi vai và làm lại trên máy kia.
 
-Nếu kết quả là `50.0 dB, the maximum`, micro của bạn gần như không thu được tiếng người kia: kiểm tra lại ô Input có đúng micro không và micro có đang bị tắt không.
+Không muốn hiệu chuẩn thì bấm **Bỏ qua**: chế độ tự động vẫn học dần trong lúc bạn dùng, chỉ là chậm hơn.
 
-## Thử nhanh sau khi thiết lập
+Nếu kết quả báo `mức tối đa`, micro của bạn gần như không nghe thấy người kia: kiểm tra lại ô Micro có đúng thiết bị không và micro có đang bị tắt không.
+
+## Sau khi thiết lập: để ứng dụng tự lo
+
+Công tắc **Tự động điều chỉnh** bật sẵn. Trong lúc hai người nói chuyện, ứng dụng tự đo:
+
+- mức ồn nền của từng micro, để đặt **Chặn ồn nền** và **Ngưỡng máy kia**;
+- giọng người bên cạnh lọt sang micro của bạn bao nhiêu, để chỉnh dần **Độ chênh tiếng lọt**.
+
+Mỗi lần ứng dụng chỉ đổi một bước nhỏ, nhiều nhất mỗi 10 giây một lần, nên không có thay đổi đột ngột. Bấm **Hiện tất cả thông số** để xem giá trị đang dùng; khi chế độ tự động bật, ba thanh này mờ đi và không kéo được. Tắt công tắc nếu muốn tự chỉnh.
+
+Cách ứng dụng tự đoán Độ chênh tiếng lọt mới được thử bằng dữ liệu giả lập, chưa thử với giọng thật. Nếu thấy vẫn lọt tiếng sau vài phút nói chuyện, hãy bấm **Hiệu chuẩn** lại và báo kết quả.
+
+## Thử nhanh
 
 | Việc làm | Kết quả mong đợi trên máy của bạn |
 |---|---|
-| Cả hai im lặng | Thanh trạng thái `LOCAL GATE` (xám) |
-| Chỉ bạn nói | `MIC OPEN` (xanh); người trong Discord nghe rõ bạn |
-| Chỉ người bên cạnh nói | `CROSSTALK MUTED` (cam); người trong Discord **không** nghe giọng họ qua micro của bạn |
-| Cả hai cùng nói | `MIC OPEN`; người trong Discord nghe được cả hai |
-| Người bên cạnh tắt ứng dụng | Sau khoảng 0,2 giây dòng LAN thành `Peer Offline (Timeout)`; micro của bạn hoạt động như bình thường |
+| Cả hai im lặng | `ĐANG CHẶN ỒN` (xám) |
+| Chỉ bạn nói | `MIC ĐANG MỞ` (xanh); người trong Discord nghe rõ bạn |
+| Chỉ người bên cạnh nói | `ĐANG CHẶN TIẾNG LỌT` (cam); người trong Discord **không** nghe giọng họ qua micro của bạn |
+| Cả hai cùng nói | `MIC ĐANG MỞ`; người trong Discord nghe được cả hai |
+| Người bên cạnh tắt ứng dụng | Sau khoảng 0,2 giây dòng LAN thành `Máy kia không phản hồi`; micro của bạn hoạt động như bình thường |
 
 ## Đọc màn hình
 
-![Đang chạy, người bên cạnh đang nói](images/02-dang-chay.png)
+![Đang chạy, người bên cạnh đang nói](images/04-dang-chay.png)
 
-- **Thanh trạng thái** trên cùng: `MIC OPEN`, `LOCAL GATE`, `CROSSTALK MUTED` hoặc `ENGINE STOPPED`.
-- **Local Mic**: mức micro của bạn. Vạch trắng là ngưỡng noise gate. Vạch vàng là mức tiếng lọt dự kiến; khi người kia đang nói mà mức micro của bạn nằm bên trái vạch vàng, ứng dụng coi đó là tiếng lọt và đóng micro.
-- **Remote Peer**: mức micro của người bên kia. Vạch trắng là ngưỡng kích hoạt: họ phải to hơn mức này thì mới bị coi là có thể gây lọt.
-- **Dòng dưới cùng**: độ trễ (`latency`), số lần âm thanh bị hụt (`xruns`), số gói UDP đã gửi và nhận.
+- **Thanh trạng thái** trên cùng: `MIC ĐANG MỞ`, `ĐANG CHẶN ỒN`, `ĐANG CHẶN TIẾNG LỌT` hoặc `ĐÃ DỪNG`.
+- **Mic máy này**: mức micro của bạn. Vạch trắng là ngưỡng chặn ồn. Vạch vàng là mức tiếng lọt dự kiến; khi người kia đang nói mà mức micro của bạn nằm bên trái vạch vàng, ứng dụng coi đó là tiếng lọt và đóng micro.
+- **Mic máy kia**: mức micro của người bên cạnh. Vạch trắng là ngưỡng: họ phải to hơn mức này thì mới bị coi là có thể gây lọt.
+- **Dòng dưới cùng**: độ trễ (`trễ`), số lần âm thanh bị hụt (`hụt tiếng`), số gói tin đã gửi và nhận.
 
-Lỗi hiện ngay cạnh chỗ gây ra nó: lỗi thiết bị âm thanh nằm dưới ô Output, lỗi mạng nằm cuối mục LAN.
+Lỗi hiện ngay cạnh chỗ gây ra nó: lỗi thiết bị âm thanh nằm dưới ô Đầu ra, lỗi mạng nằm cuối mục Mạng LAN.
 
 ## Khi có vấn đề
 
 | Hiện tượng | Cách xử lý |
 |---|---|
-| Vẫn nghe lọt giọng người bên cạnh | Chạy lại **Auto Calibrate Bleed**. Nếu vẫn lọt, tăng **Safety Margin** từng 1 dB. |
-| Bạn bị cắt tiếng khi cả hai cùng nói | Giảm **Safety Margin**. |
-| Đầu câu của bạn bị mất khi người kia vừa nói xong | Mở **Show advanced** ở mục Gate, giảm **Hold Time**. |
-| Lọt một tiếng "tách" ngắn lúc người kia bắt đầu nói | Mở **Show advanced** ở mục Gate, tăng **Lookahead** (đổi lại, giọng bạn trễ thêm đúng bằng số đó). |
-| Micro đóng cả khi người kia nói rất nhỏ | Tăng **Remote Trigger Threshold** (kéo sang phải). |
-| Dòng LAN mãi là `Peer Offline (Timeout)` | Kiểm tra theo thứ tự: máy kia đã bấm Start Engine chưa; Peer IP có đúng dòng This PC của máy kia không; Windows Firewall trên cả hai máy. |
-| Dòng LAN báo `UDP port … is already in use` | Ứng dụng đang mở hai lần, hoặc chương trình khác dùng cổng đó. Đóng bản thừa, hoặc mở **Show advanced** ở mục LAN và đổi **Local Port** (máy kia phải đổi **Peer Port** theo). |
-| Dòng LAN báo Shared Key khác nhau | Gõ cùng một chuỗi vào **Shared Key** trên cả hai máy, hoặc để trống cả hai. |
-| Người trong Discord không nghe thấy bạn | Kiểm tra Input Device trong Discord là `CABLE Output`, và thanh trạng thái không phải `ENGINE STOPPED`. |
-| Tiếng rè, đứt quãng, `xruns` tăng dần | Đóng bớt chương trình nặng. Nếu vẫn bị, ghi lại con số `xruns` và báo lại. |
+| Vẫn nghe lọt giọng người bên cạnh | Bấm **Hiệu chuẩn** lại. Nếu vẫn lọt, tắt **Tự động điều chỉnh** rồi tăng **Biên an toàn** từng 1 dB. |
+| Bạn bị cắt tiếng khi cả hai cùng nói | Giảm **Biên an toàn**. |
+| Đầu câu của bạn bị mất khi người kia vừa nói xong | Giảm **Thời gian giữ**. |
+| Lọt một tiếng "tách" ngắn lúc người kia bắt đầu nói | Tăng **Đón trước** (đổi lại, giọng bạn trễ thêm đúng bằng số đó). |
+| Dòng LAN mãi là `Đang tìm máy kia` | Máy kia đã mở ứng dụng chưa? Nếu rồi, mạng có thể chặn kiểu tìm tự động: gõ IP như ở bước 2. |
+| Dòng LAN mãi là `Máy kia không phản hồi` | Máy kia đã bấm Bắt đầu chưa; IP máy kia có đúng không; Windows Firewall trên cả hai máy (bước 3). |
+| Dòng LAN báo cổng UDP đang bị dùng | Ứng dụng đang mở hai lần, hoặc chương trình khác dùng cổng đó. Đóng bản thừa, hoặc mở **Nâng cao** ở mục Mạng LAN và đổi cổng. |
+| Dòng LAN báo Khóa chung khác nhau | Gõ cùng một chuỗi vào **Khóa chung** trên cả hai máy, hoặc để trống cả hai. |
+| Người trong Discord không nghe thấy bạn | Input Device trong Discord phải là `CABLE Output`, và thanh trạng thái không phải `ĐÃ DỪNG`. |
+| Tiếng rè, đứt quãng, `hụt tiếng` tăng dần | Đóng bớt chương trình nặng. Nếu vẫn bị, ghi lại con số và báo lại. |
 
-Rê chuột lên tên mỗi thanh trượt để xem giải thích ngắn.
+Rê chuột lên tên mỗi thông số để xem giải thích ngắn.
 
-## Các tùy chọn nâng cao
+## Các tùy chọn khác
 
-![Các dòng nâng cao](images/03-advanced.png)
+![Tất cả thông số và phần nâng cao của mạng](images/05-tat-ca-thong-so.png)
 
-- **Suppression Mode**: `Full Mute` tắt hẳn micro khi phát hiện tiếng lọt; `Ducking` chỉ giảm âm lượng theo **Ducking Level**.
-- **Local Port / Peer Port**: mặc định `50505`. Chỉ đổi khi cổng bị trùng.
-- **Shared Key**: không bắt buộc. Gõ cùng một chuỗi trên cả hai máy để mỗi gói tin mang chữ ký, khi đó máy khác trong mạng không giả được mức âm lượng của người bên cạnh. Hai máy phải cùng có key hoặc cùng để trống.
+- **Cách chặn**: `Tắt hẳn` tắt micro khi phát hiện tiếng lọt; `Giảm âm` chỉ vặn nhỏ theo **Mức giảm âm**.
+- **Cổng UDP**: mặc định `50505 / 50505`. Chỉ đổi khi cổng bị trùng.
+- **Khóa chung**: không bắt buộc. Gõ cùng một chuỗi trên cả hai máy để mỗi gói tin mang chữ ký, khi đó máy khác trong mạng không giả được mức âm lượng của người bên cạnh. Hai máy phải cùng có khóa hoặc cùng để trống.
+- **Tự tìm máy kia**: để hai máy tìm nhau, ứng dụng gửi **tên máy tính** của bạn tới mọi máy trong cùng mạng LAN, mỗi giây một lần. Bỏ tick nếu không muốn điều đó; khi ấy phải gõ IP.
+
+## Cập nhật
+
+Mỗi lần mở, ứng dụng hỏi GitHub xem có bản mới không. Yêu cầu này chỉ chứa tên và phiên bản ứng dụng. Khi có bản mới, một dải thông báo hiện ra với nút **Cập nhật**:
+
+1. Ứng dụng tải bản mới về cùng thư mục và kiểm tra mã SHA-256.
+2. Đổi tên file đang chạy thành `LanMicSuppressor.exe.old`, đặt file mới vào chỗ cũ.
+3. Đóng lại và tự mở bản mới; bản mới xóa file `.old`.
+
+Nếu file `.exe` nằm trong thư mục chỉ đọc (ví dụ `C:\Program Files`), ứng dụng không tự thay được và sẽ bảo bạn tải ở trang Releases. Muốn tắt việc kiểm tra, bỏ tick **Kiểm tra cập nhật khi mở ứng dụng** trong cửa sổ Hướng dẫn.
 
 ## Dùng bằng bàn phím
 
-`Tab` đi qua mọi nút, thanh trượt và ô nhập; control đang được chọn đổi sang màu sáng.
+`Tab` đi qua các nút, công tắc, menu và ô nhập; nút đang được chọn có viền sáng.
 
 | Phím | Tác dụng |
 |---|---|
-| `Space` hoặc `Enter` | Bấm nút, mở menu, bật tắt ô tick |
-| `←` `→` | Chỉnh thanh trượt một bước; đổi Suppression Mode |
+| `Space` hoặc `Enter` | Bấm nút, bật tắt công tắc hay ô tick, mở menu |
+| `←` `→` | Chỉnh thanh trượt một bước; đổi Cách chặn và ngôn ngữ |
 | `PageUp` `PageDown` | Chỉnh thanh trượt mười bước |
 | `Home` `End` | Thanh trượt về nhỏ nhất, lớn nhất |
+| `↓` trong ô IP máy kia | Mở danh sách máy tìm thấy |
 | `Enter` / `Esc` trong cửa sổ hiệu chuẩn | Bắt đầu đo / đóng cửa sổ |
 
 ## Thu nhỏ, thoát, gỡ bỏ
 
-- Bấm **X** trên cửa sổ: ứng dụng thu xuống khay hệ thống (cạnh đồng hồ) và **vẫn xử lý micro**. Bấm vào biểu tượng để mở lại.
-- Thoát hẳn: chuột phải vào biểu tượng ở khay hệ thống, chọn **Quit**. Sau khi thoát, Discord không còn nhận được tiếng từ `CABLE Output`; muốn dùng micro bình thường thì đổi Input Device trong Discord về micro thật.
+- Bấm **X**: ứng dụng thu xuống khay hệ thống (cạnh đồng hồ) và **vẫn xử lý micro**. Bấm vào biểu tượng để mở lại.
+- Thoát hẳn: chuột phải vào biểu tượng ở khay hệ thống, chọn **Thoát**. Sau khi thoát, Discord không còn nhận được tiếng từ `CABLE Output`; muốn dùng micro bình thường thì đổi Input Device trong Discord về micro thật.
 - Cài đặt được lưu tự động ở `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Xóa file này để trở về mặc định.
 - Gỡ bỏ: xóa file `.exe` và thư mục `%APPDATA%\lan-mic-crosstalk-suppressor`.
 
@@ -136,9 +171,10 @@ Rê chuột lên tên mỗi thanh trượt để xem giải thích ngắn.
 Khi thử, những thông tin sau giúp sửa lỗi nhanh nhất:
 
 1. Bước nào trong tài liệu này không khớp với thực tế.
-2. Kết quả của năm dòng trong bảng [Thử nhanh](#thử-nhanh-sau-khi-thiết-lập) trên từng máy.
-3. Giá trị **Bleed Offset** sau khi hiệu chuẩn trên từng máy.
-4. Dòng dưới cùng của cửa sổ: `latency`, `xruns`, `UDP sent / received`.
-5. Ảnh chụp cửa sổ lúc xảy ra lỗi.
+2. Hai máy có tự tìm thấy nhau không.
+3. Kết quả của năm dòng trong bảng [Thử nhanh](#thử-nhanh) trên từng máy.
+4. Giá trị **Độ chênh tiếng lọt** ngay sau khi hiệu chuẩn, và sau khoảng 10 phút dùng với chế độ tự động.
+5. Dòng dưới cùng của cửa sổ: `trễ`, `hụt tiếng`, `UDP gửi / nhận`.
+6. Ảnh chụp cửa sổ lúc xảy ra lỗi.
 
 Gửi qua mục [Issues](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/issues) của dự án.
