@@ -16,9 +16,15 @@ if ($LASTEXITCODE -ne 0) {
     throw 'PyInstaller is not installed in .venv. Install it yourself: .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt'
 }
 
+# The .exe icon comes from the same drawing as the window and tray icon.
+$icon = Join-Path $root 'build\icon\app.ico'
+& $python -c "import sys; from lan_mic_suppressor.icon import write_ico; write_ico(sys.argv[1])" $icon
+if ($LASTEXITCODE -ne 0) { throw 'Could not draw the icon' }
+
 & $python -m PyInstaller `
     --noconfirm --clean --onefile --windowed `
     --name LanMicSuppressor `
+    --icon $icon `
     --collect-data customtkinter `
     --hidden-import pystray._win32 `
     --distpath (Join-Path $root 'dist') `

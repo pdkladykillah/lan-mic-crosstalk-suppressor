@@ -9,6 +9,7 @@ import customtkinter as ctk
 from . import __version__, updater
 from . import ui_theme as T
 from .i18n import t
+from .icon import apply_window_icon
 from .ui_widgets import focusable_button, focusable_checkbox
 
 
@@ -17,6 +18,7 @@ class HelpWindow(ctk.CTkToplevel):
         super().__init__(app, fg_color=T.WINDOW)
         self._app = app
         self.title(t("help.title"))
+        apply_window_icon(self)
         self.geometry("600x640")
         self.minsize(460, 420)
         self.transient(app)

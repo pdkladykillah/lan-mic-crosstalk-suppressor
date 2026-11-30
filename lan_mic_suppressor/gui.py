@@ -24,6 +24,7 @@ from .audio_engine import AudioDeviceError, is_virtual_cable, list_devices, resc
 from .calibration_dialog import CalibrationDialog
 from .dsp_gate import GateState
 from .help_window import HelpWindow
+from .icon import apply_window_icon
 from .i18n import t
 from .network import get_local_ip
 from .ui_logic import parse_network_fields, peer_ip_from_choice, setup_steps
@@ -116,6 +117,7 @@ class App(ctk.CTk):
         self._update_lock = threading.Lock()
 
         self.title(APP_TITLE)
+        apply_window_icon(self)
         self.grid_columnconfigure(0, weight=0, minsize=LEFT_WIDTH)
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(4, weight=1)

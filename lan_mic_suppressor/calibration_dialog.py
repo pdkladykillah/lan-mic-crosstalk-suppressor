@@ -10,6 +10,7 @@ import customtkinter as ctk
 from . import ui_theme as T
 from .calibration import CALIBRATION_SECONDS, collect_samples, compute_bleed_offset
 from .i18n import t
+from .icon import apply_window_icon
 from .ui_widgets import focusable_button
 
 
@@ -24,6 +25,7 @@ class CalibrationDialog(ctk.CTkToplevel):
         self._previous: tuple[float, bool] | None = None  # (bleed offset, calibrated) before this run
 
         self.title(t("cal.title"))
+        apply_window_icon(self)
         self.geometry("480x300")
         self.resizable(False, False)
         self.transient(app)
