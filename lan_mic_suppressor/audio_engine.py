@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass
 
+from . import i18n
 from .constants import SILENCE_DB
 from .dsp_gate import SmartGate
 
@@ -16,7 +17,11 @@ VIRTUAL_CABLE_HINT = "CABLE Input"
 
 
 class AudioDeviceError(RuntimeError):
-    pass
+    """`code` and `params` let the GUI translate the message; str() is English."""
+
+    def __init__(self, code: str, **params) -> None:
+        self.code, self.params = code, params
+        super().__init__(i18n.text("en", code, **params))
 
 
 @dataclass(frozen=True)
@@ -95,16 +100,14 @@ def pick_input(devices: list[DeviceInfo], name: str | None, default_index: int |
     if name:
         dev = find_device(devices, name)
         if dev is None:
-            raise AudioDeviceError(
-                f"Input device not found: {name!r}. Press Refresh Devices and choose it again."
-            )
+            raise AudioDeviceError("audio.input_not_found", name=name)
         return dev
     for dev in devices:
         if dev.index == default_index:
             return dev
     if devices:
         return devices[0]
-    raise AudioDeviceError("No microphone found. Plug one in and press Refresh Devices.")
+    raise AudioDeviceError("audio.no_input")
 
 
 def pick_output(devices: list[DeviceInfo], name: str | None) -> DeviceInfo:
@@ -118,13 +121,8 @@ def pick_output(devices: list[DeviceInfo], name: str | None) -> DeviceInfo:
     if dev is not None:
         return dev
     if name:
-        raise AudioDeviceError(
-            f"Output device not found: {name!r}. Press Refresh Devices and choose it again."
-        )
-    raise AudioDeviceError(
-        f"No '{VIRTUAL_CABLE_HINT}' device on this PC. Install VB-CABLE and press Refresh Devices, "
-        "or choose an Output yourself."
-    )
+        raise AudioDeviceError("audio.output_not_found", name=name)
+    raise AudioDeviceError("audio.no_cable", hint=VIRTUAL_CABLE_HINT)
 
 
 class AudioEngine:
@@ -183,8 +181,7 @@ class AudioEngine:
         except sd.PortAudioError as exc:
             reason = str(exc).splitlines()[0][:120] if str(exc) else type(exc).__name__
             raise AudioDeviceError(
-                f"Windows could not start audio between {dev_in.name!r} and {dev_out.name!r}. "
-                f"Press Refresh Devices or choose another device. ({reason})"
+                "audio.open_failed", input=dev_in.name, output=dev_out.name, reason=reason
             ) from exc
         self._stream = stream
         self.input_name = dev_in.name

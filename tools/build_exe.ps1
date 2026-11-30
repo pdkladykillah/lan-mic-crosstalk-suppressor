@@ -31,4 +31,10 @@ if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
 Copy-Item (Join-Path $root 'THIRD_PARTY_LICENSES.md') (Join-Path $root 'dist') -Force
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $root 'dist\LICENSE.txt') -Force
 
+# The in-app updater only installs an .exe whose hash matches this file,
+# so it must be uploaded to the same release as the .exe.
+$exe = Join-Path $root 'dist\LanMicSuppressor.exe'
+$hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $root 'dist\SHA256SUMS.txt'), "$hash  LanMicSuppressor.exe`n", (New-Object Text.UTF8Encoding $false))
+
 Get-Item (Join-Path $root 'dist\LanMicSuppressor.exe') | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

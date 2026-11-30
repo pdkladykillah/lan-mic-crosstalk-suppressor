@@ -167,6 +167,22 @@ def focusable_checkbox(box: ctk.CTkCheckBox) -> ctk.CTkCheckBox:
     return box
 
 
+def focusable_switch(switch: ctk.CTkSwitch) -> ctk.CTkSwitch:
+    tab_stop(
+        switch,
+        lambda: switch.configure(border_width=2, border_color=T.FOCUS),
+        lambda: switch.configure(border_width=0, border_color="transparent"),
+        {"<Return>": switch.toggle, "<space>": switch.toggle},
+    )
+    return switch
+
+
+def focusable_combobox(box: ctk.CTkComboBox) -> ctk.CTkComboBox:
+    """The entry part already takes focus; Down opens the list."""
+    box._entry.bind("<Down>", lambda _event: _run(box._open_dropdown_menu), add="+")
+    return box
+
+
 def focusable_option_menu(menu: ctk.CTkOptionMenu) -> ctk.CTkOptionMenu:
     normal = {"fg_color": menu.cget("fg_color"), "button_color": menu.cget("button_color")}
     tab_stop(
@@ -212,10 +228,11 @@ class SliderRow:
         unit: str,
         value: float,
         on_change: Callable[[float], None],
-        hint: str = "",
+        hint: str | Callable[[], str] = "",
         on_hint: Callable[[str], None] | None = None,
         with_label: bool = True,
     ) -> None:
+        """`label` and `hint` may be functions, so the row follows a language change."""
         self._lo, self._hi, self._step = lo, hi, step
         self._format = ("{:.1f} " if step < 1 else "{:.0f} ") + unit
         self._on_change = on_change
@@ -225,9 +242,10 @@ class SliderRow:
         self._row = row
         self.value = value
 
+        self._label_text = label
         self.label = None
         if with_label:
-            self.label = ctk.CTkLabel(parent, text=label, anchor="w")
+            self.label = ctk.CTkLabel(parent, text=label() if callable(label) else label, anchor="w")
             self.label.grid(row=row, column=0, sticky="w", padx=(14, 8), pady=5)
         self.readout = ctk.CTkLabel(parent, width=76, anchor="e", font=ctk.CTkFont(family=T.MONO, size=13))
         self.readout.grid(row=row, column=2, padx=(4, 14))
@@ -283,20 +301,30 @@ class SliderRow:
         if self._enabled:
             self._commit(self.value + steps * self._step)
 
+    def relabel(self) -> None:
+        if self.label is not None and callable(self._label_text):
+            self.label.configure(text=self._label_text())
+
     def _set_focus(self, focused: bool) -> None:
         self._focused = focused
         self._restyle()
         if self._on_hint is not None:
-            self._on_hint(self._hint if focused else "")
+            hint = self._hint() if callable(self._hint) else self._hint
+            self._on_hint(hint if focused else "")
 
-    def set_enabled(self, enabled: bool) -> None:
+    def set_enabled(self, enabled: bool, managed: bool = False) -> None:
+        """`managed`: locked because the app sets the value itself. The value
+        stays readable, unlike a setting that does not apply at all."""
         self._enabled = enabled
+        self._managed = managed and not enabled
         self.slider.configure(state="normal" if enabled else "disabled")
         set_tab_stop(self.slider, enabled)
         self._restyle()
 
     def _restyle(self) -> None:
-        if not self._enabled:
+        if getattr(self, "_managed", False):
+            knob, fill, track, text = T.DISABLED_KNOB, T.DISABLED_KNOB, T.DISABLED_FILL, T.TEXT_DIM
+        elif not self._enabled:
             knob, fill, track, text = T.DISABLED_KNOB, T.DISABLED_FILL, T.DISABLED_FILL, T.TEXT_DISABLED
         else:
             knob = T.FOCUS if self._focused else T.ACCENT

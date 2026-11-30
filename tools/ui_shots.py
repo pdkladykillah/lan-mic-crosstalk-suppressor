@@ -31,10 +31,11 @@ OUT = ROOT / "build" / "ui-shots"
 import customtkinter as ctk  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from lan_mic_suppressor import gui, ui_theme as T  # noqa: E402
+from lan_mic_suppressor import gui, updater, ui_theme as T  # noqa: E402
 from lan_mic_suppressor.app import AppController  # noqa: E402
 from lan_mic_suppressor.audio_engine import DeviceInfo  # noqa: E402
 from lan_mic_suppressor.config import AppConfig  # noqa: E402
+from lan_mic_suppressor.discovery import Discovery  # noqa: E402
 from lan_mic_suppressor.gui import App  # noqa: E402
 from lan_mic_suppressor.network import PeerLink  # noqa: E402
 
@@ -148,26 +149,38 @@ def press(app, canvas, key: str) -> None:
 
 
 def left_panel_width(app) -> int:
-    return app.grid_slaves(row=3, column=0)[0].winfo_width()
+    return app.grid_slaves(row=4, column=0)[0].winfo_width()
+
+
+def height(app) -> int:
+    scaling = ctk.ScalingTracker.get_window_scaling(app)
+    return round(app.winfo_height() / scaling)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="Steam Streaming Speakers", help="silent output device to run the engine on")
+    parser.add_argument("--lang", default="vi", choices=("vi", "en"), help="interface language for the captures")
+    parser.add_argument("--out", type=Path, help="folder for the screenshots (default build/ui-shots)")
     args = parser.parse_args()
+    global OUT
+    if args.out:
+        OUT = args.out
     OUT.mkdir(parents=True, exist_ok=True)
     ctk.set_appearance_mode("dark")
     report_contrast()
     widths: dict[str, int] = {}
+    heights: dict[str, int] = {}
 
-    # ------------------------------------------------------------ first run
-    controller = AppController(replace(AppConfig(), local_port=free_port()), config_path=OUT / "config-first.json", bind_ip="127.0.0.1")
+    # ------------------------------------------------------------ first run, Vietnamese
+    cfg = replace(AppConfig(), local_port=free_port(), language=args.lang, discovery_enabled=False)
+    controller = AppController(cfg, config_path=OUT / "config-first.json", bind_ip="127.0.0.1")
     app = App(controller)
     controller.start_network()
     pump(app, 1.0)
-    shot(app, "01-first-run.png")
+    shot(app, "01-vi-first-run.png")
     widths["first run"] = left_panel_width(app)
-    print("window", app.winfo_width(), "x", app.winfo_height(), "| requested height", app.winfo_reqheight())
+    heights["first run"] = height(app)
 
     stops = tab_order(app)
     print(f"--- Tab order: {len(stops)} stops ---")
@@ -176,34 +189,33 @@ def main() -> int:
     app.toggle_engine()  # no virtual cable chosen: the explanation must appear under Output
     pump(app, 0.5)
     print("start without output:", app.device_note.cget("text"))
-    shot(app, "02-start-without-output.png")
+    shot(app, "02-vi-start-without-output.png")
 
-    app.peer_ip.insert(0, "192.168.1.999")
+    app.peer_ip.set("192.168.1.999")
     app._on_field_edit()
     app._apply_network()
-    pump(app, 0.3)
     print("bad ip:", app.peer_status.cget("text"))
-    app.peer_ip.delete(0, "end")
-    app.peer_ip.insert(0, app.local_ip.cget("text"))
-    app._apply_network()
-    print("own ip:", app.peer_status.cget("text"))
-    app.peer_ip.delete(0, "end")
-    app.peer_ip.insert(0, "192.168.1.20")
+    app.peer_ip.set("192.168.1.20")
     app.local_port.delete(0, "end")
     app.local_port.insert(0, "port")
     app._apply_network()
     pump(app, 0.3)
     print("bad port:", app.peer_status.cget("text"), "| advanced opened:", app._lan_open)
-    shot(app, "03-form-error.png")
+    shot(app, "03-vi-form-error.png")
     widths["form error"] = left_panel_width(app)
     app.quit_app()
     controller.shutdown()
 
-    # ------------------------------------------------------------ running
+    # ------------------------------------------------------------ discovery, running, auto tuning
     port_a, port_b = free_port(), free_port()
-    cfg = replace(AppConfig(), output_device=args.output, peer_ip="127.0.0.1", local_port=port_a, peer_port=port_b)
-    controller = AppController(cfg, config_path=OUT / "config-run.json", bind_ip="127.0.0.1")
+    disc_a, disc_b = free_port(), free_port()
+    cfg = replace(AppConfig(), output_device=args.output, local_port=port_a, language=args.lang)
+    controller = AppController(
+        cfg, config_path=OUT / "config-run.json", bind_ip="127.0.0.1",
+        discovery_port=disc_a, discovery_targets=[("127.0.0.1", disc_b)],
+    )
     peer = PeerLink(local_port=port_b, bind_ip="127.0.0.1", peer_ip="127.0.0.1", peer_port=port_a)
+    other_pc = Discovery(lambda: port_b, name="DESKTOP-B", port=disc_b, bind_ip="127.0.0.1", targets=[("127.0.0.1", disc_a)])
     level = {"db": -70.0, "run": True, "send": False}
 
     def feed() -> None:
@@ -216,130 +228,123 @@ def main() -> int:
     app = App(controller)
     controller.start_network()
     pump(app, 0.6)
-    shot(app, "04-stopped.png")
-    widths["stopped"] = left_panel_width(app)
+    print("searching:", app.peer_status.cget("text"))
+    shot(app, "04-vi-searching.png")
+    other_pc.start()
+    pump(app, 3.5)
+    print("auto pair:", controller.cfg.peer_ip, controller.cfg.peer_name, "|", app.message.cget("text"))
+    shot(app, "05-vi-paired.png")
 
-    # focus states of the widget kinds that are not covered further down
-    for index, widget in enumerate((app.start_button, app.output_menu, app.gate_enabled, app.apply_button)):
+    for index, widget in enumerate((app.start_button, app.auto_switch, app.language, app.help_button)):
         widget._canvas.focus_force()
         pump(app, 0.15)
-        shot(app, f"04{'abcd'[index]}-focus-{type(widget).__name__}.png")
-    label = app._rows["bleed_offset_db"].label
-    label._label.event_generate("<Enter>")  # the binding sits on the inner tk label
-    pump(app, 0.8)
-    tips = [w for w in label.winfo_children() if w.winfo_class() == "Toplevel"]
-    print("tooltip shown:", bool(tips), "|", tips[0].winfo_children()[0].cget("text")[:50] if tips else "")
-    if tips:
-        shot(tips[0], "04e-tooltip.png")
-    label._label.event_generate("<Leave>")
-    pump(app, 0.1)
-    print("tooltip hidden:", not [w for w in label.winfo_children() if w.winfo_class() == "Toplevel"])
+        shot(app, f"05{'abcd'[index]}-focus-{type(widget).__name__}.png")
 
-    # keyboard: Space on Start Engine
     press(app, app.start_button._canvas, "<space>")
-    pump(app, 2.0)
-    print("Space on Start Engine -> running:", controller.engine.running, "| note:", app.device_note.cget("text"))
-    shot(app, "05-running-peer-offline.png")
-    widths["running, peer offline"] = left_panel_width(app)
-
     peer.start()
     level["send"] = True
-    pump(app, 1.5)
-    print("quiet peer:", controller.gate.snapshot.state.name, "|", app.peer_status.cget("text"))
-    widths["peer online"] = left_panel_width(app)
+    pump(app, 2.0)
+    print("Space on Start -> running:", controller.engine.running, "|", app.peer_status.cget("text"))
+    print("setup strip offers calibration:", app._calibrate_now.winfo_ismapped(), app._skip_button.winfo_ismapped())
+    shot(app, "06-vi-running-invite-calibration.png")
+    heights["running"] = height(app)
 
     level["db"] = -10.0
     pump(app, 1.5)
     print("loud peer:", controller.gate.snapshot.state.name)
-    shot(app, "06-crosstalk.png")
+    shot(app, "07-vi-crosstalk.png")
 
-    # keyboard on the other controls
+    print("settings open before Return:", app._settings_open)
+    press(app, app._settings_toggle._canvas, "<Return>")
+    pump(app, 0.5)
+    print("settings open after Return:", app._settings_open)
+    print("settings open; tuned sliders managed:", [app._rows[k]._managed for k in ("bleed_offset_db", "remote_threshold_db", "local_threshold_db")])
+    shot(app, "08-vi-settings-auto.png")
+    heights["settings open"] = height(app)
+
+    press(app, app.auto_switch._canvas, "<space>")
+    pump(app, 0.3)
+    print("auto off ->", controller.cfg.auto_tune, "| bleed slider enabled:", app._rows["bleed_offset_db"]._enabled)
     row = app._rows["safety_margin_db"]
     before = controller.cfg.safety_margin_db
     press(app, row.slider._canvas, "<Right>")
-    press(app, row.slider._canvas, "<Right>")
-    print(f"Right x2 on Safety Margin: {before} -> {controller.cfg.safety_margin_db} | footer hint: {app.message.cget('text')[:60]!r}")
-    shot(app, "07-slider-focused.png")
-    press(app, row.slider._canvas, "<Home>")
-    print("Home:", controller.cfg.safety_margin_db)
+    print(f"Right on Biên an toàn: {before} -> {controller.cfg.safety_margin_db} | hint: {app.message.cget('text')[:50]!r}")
+    shot(app, "09-vi-settings-manual.png")
     row.set_value(before)
     app._on_slider("safety_margin_db", before)
+    press(app, app.auto_switch._canvas, "<space>")
 
-    press(app, app.gate_enabled._canvas, "<space>")
-    print("Space on Local Noise Gate -> enabled:", controller.cfg.local_gate_enabled)
-    press(app, app.mode._canvas, "<Right>")
-    print("Right on Suppression Mode ->", controller.cfg.suppression_mode)
-    pump(app, 0.4)
-    shot(app, "08-duck-mode-gate-off.png")
-    press(app, app.mode._canvas, "<Left>")
-    press(app, app.gate_enabled._canvas, "<space>")
-    print("back to:", controller.cfg.suppression_mode, controller.cfg.local_gate_enabled)
-
-    press(app, app._gate_toggle._canvas, "<Return>")
     press(app, app._lan_toggle._canvas, "<Return>")
     pump(app, 0.4)
-    print("advanced open (gate, lan):", app._gate_open, app._lan_open)
-    shot(app, "09-advanced-open.png")
-    widths["advanced open"] = left_panel_width(app)
+    shot(app, "10-vi-all-open.png")
+    heights["everything open"] = height(app)
+    press(app, app._lan_toggle._canvas, "<Return>")
+    press(app, app._settings_toggle._canvas, "<Return>")
 
-    # shared key mismatch: the peer keeps sending unsigned packets
-    app.shared_key.insert(0, "office")
-    app._on_field_edit()
+    # tuner proposal arriving through poll()
+    controller._proposals.put({"bleed_offset_db": 19.5})
+    pump(app, 0.3)
+    print("tuned value shown:", app._rows["bleed_offset_db"].readout.cget("text"))
+
+    # English
+    press(app, app.language._canvas, "<Right>")
+    pump(app, 0.6)
+    print("language ->", controller.cfg.language, "| badge:", app.badge.cget("text"), "| start:", app.start_button.cget("text"))
+    shot(app, "11-en-crosstalk.png")
+    press(app, app.language._canvas, "<Left>")
+    pump(app, 0.4)
+    print("language back ->", controller.cfg.language, "| badge:", app.badge.cget("text"))
+
+    # update banner, both languages (release object injected, nothing downloaded)
+    fake = updater.Release((9, 9, 9), "v9.9.9", "https://example.invalid/a", "https://example.invalid/b", "https://example.invalid")
+    app._on_update_checked(fake, None)
+    pump(app, 0.3)
+    shot(app, "12-vi-update-banner.png")
+    heights["update banner"] = height(app)
+    app._handle_background_event("update-failed", "update.verify_failed", "checksum mismatch")
     pump(app, 0.2)
-    shot(app, "10-unapplied-edit.png")
+    print("update failure text:", app._update_text.cget("text"))
+    app._dismiss_update()
+
+    # help window
+    app.open_help()
+    pump(app, 0.8)
+    shot(app._help, "13-vi-help.png")
+    app._help._check_now()
+    pump(app, 0.2)
+    print("help check (from source):", app._help._status.cget("text"))
+    app._help.event_generate("<Escape>")
+    pump(app, 0.3)
+
+    # calibration: invite button opens the dialog; run it; undo
+    app._calibrate_now.invoke()
+    pump(app, 0.6)
+    dialog = app._dialog
+    shot(dialog, "14-vi-calibrate.png")
+    dialog.event_generate("<Return>")
+    pump(app, 5.6)
+    print("calibration:", dialog._status.cget("text").replace("\n", " / "))
+    shot(dialog, "15-vi-calibrate-result.png")
+    print("calibrated:", controller.cfg.calibrated, "| setup strip visible:", app._setup_frame.winfo_ismapped())
+    dialog.event_generate("<Escape>")
+    pump(app, 0.4)
+
+    # key mismatch
+    app._toggle_lan_advanced()
+    app.shared_key.insert(0, "office")
     app._apply_network()
-    pump(app, 1.0)
+    level["db"] = -40.0
+    pump(app, 1.2)
     print("key mismatch:", app.peer_status.cget("text"))
-    shot(app, "11-key-mismatch.png")
+    shot(app, "16-vi-key-mismatch.png")
     widths["key mismatch"] = left_panel_width(app)
     peer.set_key("office")
     pump(app, 1.0)
-    print("same key:", app.peer_status.cget("text"), "| state:", controller.gate.snapshot.state.name)
-    press(app, app._gate_toggle._canvas, "<Return>")
-    press(app, app._lan_toggle._canvas, "<Return>")
+    print("same key:", app.peer_status.cget("text"))
+    app._toggle_lan_advanced()
 
-    # calibration: idle, running, result, undo, failure
-    app._open_calibration()
-    pump(app, 0.6)
-    dialog = app._dialog
-    shot(dialog, "12-calibration-idle.png")
-    dialog.event_generate("<Return>")
-    pump(app, 2.0)
-    shot(dialog, "13-calibration-running.png")
-    pump(app, 3.6)
-    print("calibration:", dialog._status.cget("text").replace("\n", " / "))
-    print("calibrated flag:", controller.cfg.calibrated, "| offset:", controller.cfg.bleed_offset_db)
-    shot(dialog, "14-calibration-result.png")
-    dialog._undo.invoke()
-    pump(app, 0.3)
-    print("after undo:", controller.cfg.bleed_offset_db, controller.cfg.calibrated, "|", dialog._status.cget("text"))
-    level["db"] = -70.0
-    pump(app, 0.5)
-    dialog._begin()
-    pump(app, 5.6)
-    print("calibration failure:", dialog._status.cget("text"))
-    shot(dialog, "15-calibration-failed.png")
-    dialog.event_generate("<Escape>")
-    pump(app, 0.4)
-    print("Esc closed the dialog:", not dialog.winfo_exists())
-
-    # sizes
-    app.minsize(1, 1)
-    minimum = app.winfo_reqheight()
-    app.geometry(f"900x{minimum}")
-    pump(app, 0.6)
-    shot(app, "16-min-size.png")
-    app.geometry("1600x1000")
-    pump(app, 1.5)
-    shot(app, "17-large.png")
-    app.geometry("980x720")
-    pump(app, 0.4)
-
-    # worst-case data
-    long_in = [
-        DeviceInfo(0, "Microphone Array (Intel® Smart Sound Technology for Digital Microphones) – Realtek(R) Audio 2", 2, 48000),
-        DeviceInfo(1, "Mic", 1, 48000),
-    ]
+    # worst case: long device names and a port already in use
+    long_in = [DeviceInfo(0, "Microphone Array (Intel® Smart Sound Technology for Digital Microphones) – Realtek(R) Audio 2", 2, 48000)]
     long_out = [
         DeviceInfo(2, "Loa (Âm thanh độ nét cao Realtek) スピーカー extended driver build 3.3.1.7 beta", 2, 48000),
         DeviceInfo(3, "CABLE Input (VB-Audio Virtual Cable)", 2, 48000),
@@ -347,8 +352,7 @@ def main() -> int:
     real_list = gui.list_devices
     gui.list_devices = lambda: (long_in, long_out, 0)
     app._refresh_devices(rescan=False)
-    app.input_menu.set(long_in[0].name)
-    app._on_device("output_device", long_out[0].name)  # also restarts the engine and fails: device does not exist
+    app._on_device("output_device", long_out[0].name)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as squatter:
         squatter.bind(("127.0.0.1", 0))
         app.local_port.delete(0, "end")
@@ -357,17 +361,22 @@ def main() -> int:
         pump(app, 1.0)
         print("port in use:", app.peer_status.cget("text"))
         print("device note:", app.device_note.cget("text"))
-        shot(app, "18-worst-case.png")
+        shot(app, "17-vi-worst-case.png")
         widths["worst case"] = left_panel_width(app)
+        heights["worst case"] = height(app)
     gui.list_devices = real_list
 
     print("--- left panel width per state ---")
     for name, width in widths.items():
         print(f"{width:4d}  {name}")
+    print("--- window height per state (logical px) ---")
+    for name, value in heights.items():
+        print(f"{value:4d}  {name}")
     print("xruns:", controller.engine.xruns, "| callback error:", controller.engine.last_error)
     level["run"] = False
     app.quit_app()
     peer.stop()
+    other_pc.stop()
     controller.shutdown()
     print("done")
     return 0

@@ -1,30 +1,50 @@
-"""Wires config, gate, network and audio together. Shared by the CLI and the GUI."""
+"""Wires config, gate, network, discovery and tuning together. Shared by the CLI and the GUI.
+
+Threads: the audio callback, the level sender/receiver, the discovery
+sender/receiver and the tuner all run on their own. None of them changes the
+settings. They post proposals that `poll()` applies, and `poll()` is called
+from one thread only (the Tk tick, or the headless loop).
+"""
 
 from __future__ import annotations
 
 import errno
+import queue
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
+from . import i18n
 from .audio_engine import AudioEngine
+from .auto_tune import TUNED_KEYS, AutoTuner
 from .config import AppConfig, save_config
+from .discovery import Discovery, SeenPeer
 from .dsp_gate import GateParams, SmartGate
 from .network import PeerLink
 
 _WSAEACCES = 10013
 _WSAEADDRINUSE = 10048
+TUNER_SAMPLE_S = 0.01
+TUNER_PROPOSE_S = 1.0
+# Tried in order when the configured level port cannot be opened at start-up
+# (taken, or reserved by Windows; see discovery.DISCOVERY_PORTS). The peer
+# learns the new port from the discovery beacon.
+FALLBACK_LEVEL_PORTS = (45505, 47505)
+
+
+def bind_error_code(port: int, exc: OSError) -> tuple[str, dict]:
+    """(i18n key, params) of a sentence a user can act on, instead of the raw OS error."""
+    if exc.errno in (errno.EADDRINUSE, _WSAEADDRINUSE):
+        return "net.port_in_use", {"port": port}
+    if exc.errno in (errno.EACCES, _WSAEACCES):
+        return "net.port_denied", {"port": port}
+    return "net.port_error", {"port": port, "reason": exc.strerror or str(exc)}
 
 
 def describe_bind_error(port: int, exc: OSError) -> str:
-    """One sentence a user can act on, instead of the raw OS error."""
-    if exc.errno in (errno.EADDRINUSE, _WSAEADDRINUSE):
-        return (
-            f"UDP port {port} is already in use (is this app already running?). "
-            "Enter another Local Port and press Apply."
-        )
-    if exc.errno in (errno.EACCES, _WSAEACCES):
-        return f"Windows refused access to UDP port {port}. Enter another Local Port and press Apply."
-    return f"Cannot open UDP port {port}: {exc.strerror or exc}"
+    code, params = bind_error_code(port, exc)
+    return i18n.text("en", code, **params)
 
 
 class AppController:
@@ -33,11 +53,14 @@ class AppController:
         cfg: AppConfig,
         config_path: Path | None = None,
         bind_ip: str = "0.0.0.0",
+        discovery_port: int | None = None,
+        discovery_targets: list[tuple[str, int]] | None = None,
     ) -> None:
         self.cfg = cfg.validated()
         self.config_path = config_path
         self.dirty = False
-        self.network_error: str | None = None
+        self.network_error: str | None = None  # English, for the CLI
+        self.network_error_code: tuple[str, dict] | None = None  # for the GUI
 
         self.gate = SmartGate(GateParams.from_config(self.cfg))
         self.link = PeerLink(
@@ -50,34 +73,142 @@ class AppController:
             shared_key=self.cfg.shared_key,
         )
         self.engine = AudioEngine(self.gate, self.link)
+        self.discovery = Discovery(lambda: self.link.local_port, port=discovery_port, bind_ip=bind_ip, targets=discovery_targets)
+        self.tuner = AutoTuner()
+        self._proposals: "queue.Queue[dict]" = queue.Queue()
+        self._events: list[tuple[str, dict]] = []
+        self._tuner_stop = threading.Event()
+        self._tuner_thread: threading.Thread | None = None
 
     # ---- network ----
 
-    def start_network(self) -> bool:
-        """Open the UDP socket. On failure `network_error` says why."""
+    def start_network(self, fallback: bool = True) -> bool:
+        """Open the UDP sockets. On failure `network_error` says why.
+
+        With `fallback`, a level port that is taken or reserved is replaced by
+        the first of FALLBACK_LEVEL_PORTS that opens, and a ("port_changed",
+        {old, new}) event is queued for `poll()`. Ports the user just typed
+        are not replaced (`update` passes fallback=False).
+        """
         try:
             self.link.start()
         except OSError as exc:
-            self.network_error = describe_bind_error(self.cfg.local_port, exc)
-            return False
+            first_error = exc
+            new_port = self._try_fallback_ports() if fallback else None
+            if new_port is None:
+                self.network_error_code = bind_error_code(self.cfg.local_port, first_error)
+                self.network_error = describe_bind_error(self.cfg.local_port, first_error)
+                return False
+            self._events.append(("port_changed", {"old": self.cfg.local_port, "new": new_port}))
+            self.cfg = replace(self.cfg, local_port=new_port)
+            self.dirty = True
         self.network_error = None
+        self.network_error_code = None
+        if self.cfg.discovery_enabled:
+            self.discovery.start()  # failure only disables auto-discovery
         return True
+
+    def _try_fallback_ports(self) -> int | None:
+        for port in FALLBACK_LEVEL_PORTS:
+            if port == self.cfg.local_port:
+                continue
+            self.link.set_local_port(port)
+            try:
+                self.link.start()
+            except OSError:
+                continue
+            return port
+        self.link.set_local_port(self.cfg.local_port)
+        return None
+
+    def discovered_peers(self) -> list[SeenPeer]:
+        return self.discovery.table.peers() if self.discovery.running else []
 
     # ---- audio ----
 
     def start_engine(self) -> None:
         """Raises AudioDeviceError if the devices cannot be opened."""
         self.engine.start(self.cfg)
+        self._start_tuner()
 
     def stop_engine(self) -> None:
+        self._stop_tuner()
         self.engine.stop()
+
+    # ---- automatic tuning ----
+
+    def _start_tuner(self) -> None:
+        if self._tuner_thread is not None and self._tuner_thread.is_alive():
+            return
+        self._tuner_stop.clear()
+        self._tuner_thread = threading.Thread(target=self._tuner_loop, name="lmcs-tuner", daemon=True)
+        self._tuner_thread.start()
+
+    def _stop_tuner(self) -> None:
+        self._tuner_stop.set()
+        if self._tuner_thread is not None:
+            self._tuner_thread.join(timeout=1.0)
+            self._tuner_thread = None
+
+    def _tuner_loop(self) -> None:
+        next_sample = time.perf_counter()
+        next_proposal = next_sample + TUNER_PROPOSE_S
+        while not self._tuner_stop.is_set():
+            cfg = self.cfg
+            if cfg.auto_tune and self.engine.running:
+                snap = self.gate.snapshot
+                self.tuner.add(snap.remote_db, snap.local_db, cfg.remote_threshold_db)
+                now = time.perf_counter()
+                if now >= next_proposal:
+                    next_proposal = now + TUNER_PROPOSE_S
+                    changes = self.tuner.proposal({key: getattr(cfg, key) for key in TUNED_KEYS}, time.monotonic())
+                    if changes:
+                        self._proposals.put(changes)
+            next_sample += TUNER_SAMPLE_S
+            delay = next_sample - time.perf_counter()
+            if delay > 0:
+                self._tuner_stop.wait(delay)
+            else:
+                next_sample = time.perf_counter()
+
+    # ---- applying what the background threads found ----
+
+    def poll(self) -> list[tuple[str, dict]]:
+        """Apply pending proposals. Returns events for the user interface:
+        ("tuned", changes), ("paired", {name, ip}), ("moved", {name, ip}),
+        ("port_changed", {old, new})."""
+        events, self._events = self._events, []
+        while True:
+            try:
+                changes = self._proposals.get_nowait()
+            except queue.Empty:
+                break
+            if self.cfg.auto_tune:
+                self.update(**changes)
+                events.append(("tuned", changes))
+        if self.cfg.discovery_enabled and self.discovery.running:
+            cfg = self.cfg
+            proposal = self.discovery.table.proposal(cfg.peer_ip, cfg.peer_port, cfg.peer_name)
+            if proposal:
+                had_peer = bool(cfg.peer_ip)
+                self.update(**proposal)
+                if "peer_ip" in proposal:
+                    name = proposal.get("peer_name") or self.cfg.peer_name
+                    events.append(("moved" if had_peer else "paired", {"name": name, "ip": proposal["peer_ip"]}))
+        return events
+
+    def apply_calibration(self, offset: float, calibrated: bool) -> None:
+        self.update(bleed_offset_db=offset, calibrated=calibrated)
+        self.tuner.reset_bleed()  # start learning again from the measured value
 
     # ---- settings ----
 
     def update(self, **changes) -> None:
-        """Change settings. Gate and peer settings apply immediately; audio
+        """Change settings. Gate and network settings apply immediately; audio
         device, sample rate and block size apply at the next engine start."""
         old = self.cfg
+        if "peer_ip" in changes and changes["peer_ip"] != old.peer_ip and "peer_name" not in changes:
+            changes["peer_name"] = ""  # typed by hand: stop following the old name
         cfg = replace(old, **changes).validated()
         if cfg == old:
             return
@@ -89,9 +220,15 @@ class AppController:
         if cfg.shared_key != old.shared_key:
             self.link.set_key(cfg.shared_key)
         if cfg.local_port != old.local_port:
+            self.discovery.stop()
             self.link.stop()
             self.link.set_local_port(cfg.local_port)
-            self.start_network()
+            self.start_network(fallback=False)
+        elif cfg.discovery_enabled != old.discovery_enabled:
+            if cfg.discovery_enabled and self.link.local_port and self.network_error is None:
+                self.discovery.start()
+            else:
+                self.discovery.stop()
 
     def save(self) -> Path:
         path = save_config(self.cfg, self.config_path)
@@ -99,7 +236,8 @@ class AppController:
         return path
 
     def shutdown(self) -> None:
-        self.engine.stop()
+        self.stop_engine()
+        self.discovery.stop()
         self.link.stop()
         if self.dirty:
             try:

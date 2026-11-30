@@ -1,9 +1,11 @@
 import json
 import socket
+import time
 from dataclasses import replace
 
 import pytest
 
+from lan_mic_suppressor import app as app_module
 from lan_mic_suppressor.app import AppController, describe_bind_error
 from lan_mic_suppressor.calibration import collect_samples, compute_bleed_offset
 from lan_mic_suppressor.config import AppConfig
@@ -91,10 +93,69 @@ def free_port() -> int:
 
 @pytest.fixture
 def controller(tmp_path):
-    cfg = replace(AppConfig(), local_port=free_port())
+    cfg = replace(AppConfig(), local_port=free_port(), discovery_enabled=False)
     ctl = AppController(cfg, config_path=tmp_path / "config.json", bind_ip="127.0.0.1")
     yield ctl
     ctl.shutdown()
+
+
+def test_typing_a_peer_ip_forgets_the_discovered_name(controller):
+    controller.update(peer_ip="192.168.1.20", peer_name="LAPTOP")
+    assert controller.cfg.peer_name == "LAPTOP"
+    controller.update(peer_ip="192.168.1.30")
+    assert controller.cfg.peer_name == ""
+
+
+def test_poll_applies_tuner_proposals_only_while_auto_is_on(controller):
+    controller._proposals.put({"bleed_offset_db": 20.0})
+    assert controller.poll() == [("tuned", {"bleed_offset_db": 20.0})]
+    assert controller.cfg.bleed_offset_db == 20.0
+    controller.update(auto_tune=False)
+    controller._proposals.put({"bleed_offset_db": 25.0})
+    assert controller.poll() == []
+    assert controller.cfg.bleed_offset_db == 20.0
+
+
+def test_calibration_resets_the_bleed_learner(controller):
+    controller.tuner._diffs.extend([10.0] * 60)
+    controller.apply_calibration(22.0, calibrated=True)
+    assert controller.cfg.bleed_offset_db == 22.0 and controller.cfg.calibrated
+    assert controller.tuner.estimates().bleed_windows == 0
+
+
+def test_controllers_pair_through_discovery(tmp_path):
+    """Two controllers on loopback find each other and pair without a typed IP."""
+    ports = [free_port(), free_port()]
+    disc = [free_port(), free_port()]
+    controllers = []
+    for i in range(2):
+        cfg = replace(AppConfig(), local_port=ports[i])
+        controllers.append(
+            AppController(
+                cfg,
+                config_path=tmp_path / f"c{i}.json",
+                bind_ip="127.0.0.1",
+                discovery_port=disc[i],
+                discovery_targets=[("127.0.0.1", disc[1 - i])],
+            )
+        )
+    try:
+        for ctl in controllers:
+            assert ctl.start_network()
+        deadline = time.monotonic() + 6.0
+        events = [[], []]
+        while time.monotonic() < deadline and not all(events):
+            for i, ctl in enumerate(controllers):
+                events[i] += ctl.poll()
+            time.sleep(0.1)
+        for i, ctl in enumerate(controllers):
+            assert events[i] and events[i][0][0] == "paired"
+            assert ctl.cfg.peer_ip == "127.0.0.1"
+            assert ctl.cfg.peer_port == ports[1 - i]
+            assert ctl.cfg.peer_name  # this PC's name, announced by the other controller
+    finally:
+        for ctl in controllers:
+            ctl.shutdown()
 
 
 def test_update_applies_gate_params_live(controller):
@@ -128,11 +189,28 @@ def test_port_in_use_is_reported_not_raised(controller):
         squatter.bind(("127.0.0.1", 0))
         controller.update(local_port=squatter.getsockname()[1])
         port = squatter.getsockname()[1]
-        assert not controller.start_network()
+        assert not controller.start_network(fallback=False)
         # Says what happened and what to do, without the raw OS error text.
         assert f"UDP port {port} is already in use" in controller.network_error
-        assert "Local Port" in controller.network_error
+        assert "UDP ports" in controller.network_error
         assert "WinError" not in controller.network_error
+
+
+def test_blocked_port_at_start_falls_back_and_says_so(tmp_path, monkeypatch):
+    fallback = free_port()
+    monkeypatch.setattr(app_module, "FALLBACK_LEVEL_PORTS", (fallback,))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as squatter:
+        squatter.bind(("127.0.0.1", 0))
+        taken = squatter.getsockname()[1]
+        cfg = replace(AppConfig(), local_port=taken, discovery_enabled=False)
+        ctl = AppController(cfg, config_path=tmp_path / "c.json", bind_ip="127.0.0.1")
+        try:
+            assert ctl.start_network()
+            assert ctl.network_error is None
+            assert ctl.cfg.local_port == fallback == ctl.link.local_port
+            assert ctl.poll() == [("port_changed", {"old": taken, "new": fallback})]
+        finally:
+            ctl.shutdown()
 
 
 def test_other_bind_errors_keep_the_os_reason():
@@ -150,7 +228,7 @@ def test_update_changes_shared_key(controller):
 
 
 def test_controller_starts_with_the_saved_key(tmp_path):
-    cfg = replace(AppConfig(), local_port=free_port(), shared_key="k")
+    cfg = replace(AppConfig(), local_port=free_port(), shared_key="k", discovery_enabled=False)
     ctl = AppController(cfg, config_path=tmp_path / "config.json", bind_ip="127.0.0.1")
     assert ctl.link._key == derive_key("k")
     ctl.shutdown()

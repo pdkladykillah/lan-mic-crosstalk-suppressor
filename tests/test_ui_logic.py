@@ -2,10 +2,16 @@ from dataclasses import replace
 
 import pytest
 
+from lan_mic_suppressor import i18n
 from lan_mic_suppressor.config import AppConfig
-from lan_mic_suppressor.ui_logic import HINTS, parse_network_fields, setup_steps
+from lan_mic_suppressor.ui_logic import parse_network_fields, peer_ip_from_choice, setup_steps
 
 OWN_IP = "192.168.1.10"
+
+
+@pytest.fixture(autouse=True)
+def english():
+    i18n.set_language("en")
 
 
 def parse(peer_ip="192.168.1.20", local_port="50505", peer_port="50505", key=""):
@@ -34,11 +40,11 @@ def test_loopback_is_allowed_for_testing_on_one_pc():
         ({"peer_ip": "my-laptop"}, "Peer IP"),
         ({"peer_ip": "fe80::1"}, "Peer IP"),
         ({"peer_ip": OWN_IP}, "this PC"),
-        ({"local_port": "0"}, "Local Port"),
-        ({"local_port": "abc"}, "Local Port"),
-        ({"local_port": ""}, "Local Port"),
-        ({"peer_port": "70000"}, "Peer Port"),
-        ({"peer_port": "50505.5"}, "Peer Port"),
+        ({"local_port": "0"}, "first UDP port"),
+        ({"local_port": "abc"}, "first UDP port"),
+        ({"local_port": ""}, "first UDP port"),
+        ({"peer_port": "70000"}, "second UDP port"),
+        ({"peer_port": "50505.5"}, "second UDP port"),
         ({"key": "k" * 129}, "Shared Key"),
     ],
 )
@@ -61,7 +67,17 @@ def test_setup_steps_follow_the_config():
     assert done(replace(AppConfig(), peer_ip="192.168.1.20", calibrated=True), cable_found=True) == [True, True, True]
 
 
-def test_every_slider_has_a_hint():
+def test_skipping_calibration_completes_setup():
+    cfg = replace(AppConfig(), peer_ip="192.168.1.20", calibration_dismissed=True)
+    assert [done for _, done in setup_steps(cfg, cable_found=True)] == [True, True, True]
+
+
+def test_peer_ip_from_choice():
+    assert peer_ip_from_choice("DESKTOP-B (192.168.1.20)") == "192.168.1.20"
+    assert peer_ip_from_choice(" 192.168.1.20 ") == "192.168.1.20"
+
+
+def test_every_slider_has_a_hint_in_both_languages():
     for key in (
         "bleed_offset_db",
         "safety_margin_db",
@@ -71,5 +87,7 @@ def test_every_slider_has_a_hint():
         "hold_ms",
         "lookahead_ms",
         "suppression_mode",
+        "auto_tune",
     ):
-        assert len(HINTS[key]) > 20
+        for language in i18n.LANGUAGES:
+            assert len(i18n.text(language, f"hint.{key}")) > 20

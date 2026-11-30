@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import __version__
+from . import __version__, updater
 from .app import AppController
 from .audio_engine import AudioDeviceError, list_devices
 from .config import load_config
@@ -38,6 +39,8 @@ def _parse_args(argv):
     parser.add_argument("--peer-port", type=int)
     parser.add_argument("--key", help="shared key; the same text on both PCs signs the level packets")
     parser.add_argument("--bind", default="0.0.0.0", metavar="IP", help="local address to listen on (default: all interfaces)")
+    parser.add_argument("--lang", choices=("auto", "vi", "en"), help="interface language")
+    parser.add_argument("--update", action="store_true", help="packaged .exe only: install a newer release if there is one, then exit")
     parser.add_argument("--duration", type=float, default=0.0, help="headless: stop after N seconds (0 = until Ctrl+C)")
     parser.add_argument("--save", action="store_true", help="write the options above into the config file")
     return parser.parse_args(argv)
@@ -86,6 +89,9 @@ def _run_headless(controller: AppController, duration: float) -> int:
         deadline = time.monotonic() + duration if duration > 0 else None
         while deadline is None or time.monotonic() < deadline:
             time.sleep(0.25)
+            for event, params in controller.poll():
+                if event in ("paired", "moved"):
+                    print(f"\nPeer: {params['name']} at {params['ip']}")
             snap = gate.snapshot
             peer = "online " if link.is_online() else "offline"
             print(
@@ -107,11 +113,44 @@ def _run_headless(controller: AppController, duration: float) -> int:
     return 0
 
 
+def _run_update() -> int:
+    if not updater.is_frozen():
+        print("Running from source: update with git pull.")
+        return 0
+    try:
+        release = updater.fetch_latest()
+    except updater.UpdateError as exc:
+        print(f"Could not reach GitHub: {exc}", file=sys.stderr)
+        return 1
+    if release is None:
+        print(f"Already the latest version ({__version__}).")
+        return 0
+    exe = Path(sys.executable)
+    print(f"Installing {release.version_text} into {exe} ...")
+    try:
+        updater.install(release, exe)
+    except updater.UpdateError as exc:
+        print(f"Update failed: {exc}", file=sys.stderr)
+        return 1
+    print("Done. The new version starts next time.")
+    return 0
+
+
+def _cleanup_after_update() -> None:
+    """The previous .exe lingers as .old until its process has exited."""
+    if updater.is_frozen():
+        exe = Path(sys.executable)
+        threading.Thread(target=updater.cleanup_old, args=(exe,), daemon=True).start()
+
+
 def main(argv=None) -> int:
     args = _parse_args(argv)
     if args.list_devices:
         _print_devices()
         return 0
+    _cleanup_after_update()
+    if args.update:
+        return _run_update()
 
     cfg = load_config(args.config)
     overrides = {
@@ -121,6 +160,7 @@ def main(argv=None) -> int:
         "local_port": args.local_port,
         "peer_port": args.peer_port,
         "shared_key": args.key,
+        "language": args.lang,
     }
     cfg = replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
     controller = AppController(cfg, config_path=args.config, bind_ip=args.bind)

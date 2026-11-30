@@ -8,6 +8,8 @@ import queue
 import pystray
 from PIL import Image, ImageDraw
 
+from .i18n import t
+
 
 def make_icon_image(size: int = 64) -> Image.Image:
     """A microphone on a green disc, drawn here so no image file is needed."""
@@ -25,16 +27,24 @@ def make_icon_image(size: int = 64) -> Image.Image:
 
 class Tray:
     def __init__(self, events: "queue.Queue[str]", title: str) -> None:
+        # Texts are functions so the menu follows a language change.
         menu = pystray.Menu(
-            pystray.MenuItem("Show window", lambda: events.put("show"), default=True),
-            pystray.MenuItem("Start / Stop engine", lambda: events.put("toggle")),
+            pystray.MenuItem(lambda _item: t("tray.show"), lambda: events.put("show"), default=True),
+            pystray.MenuItem(lambda _item: t("tray.toggle"), lambda: events.put("toggle")),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", lambda: events.put("quit")),
+            pystray.MenuItem(lambda _item: t("tray.quit"), lambda: events.put("quit")),
         )
         self._icon = pystray.Icon("lan-mic-crosstalk-suppressor", make_icon_image(), title, menu)
 
     def start(self) -> None:
         self._icon.run_detached()
+
+    def relabel(self) -> None:
+        """Rebuild the menu after a language change."""
+        try:
+            self._icon.update_menu()
+        except Exception:
+            pass
 
     def notify(self, message: str) -> None:
         """Balloon near the tray icon. Best effort: not every shell supports it."""

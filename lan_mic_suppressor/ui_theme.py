@@ -17,10 +17,11 @@ ORANGE_TEXT = "#f0803c"
 RED_TEXT = "#f07070"
 YELLOW = "#e0b341"
 
-# Fills. White 24 px bold text sits on the badge colours (3:1 is enough at that
-# size); 15 px bold text sits on START, which therefore has to be darker.
-GREEN = "#2e9d5b"
-ORANGE = "#d9642b"
+# Fills. The status badge carries a 12 px sub-line in white, so its colours
+# need 4.5:1 against white like any small text (GREEN 5.3, ORANGE 5.0).
+GREEN = "#237a47"
+ORANGE = "#b8501c"
+METER_GREEN = "#2e9d5b"  # brighter bar on the dark meter track
 GRAY = "#5c6370"
 GRAY_HOVER = "#4b515c"
 STOPPED = "#3a3f4b"

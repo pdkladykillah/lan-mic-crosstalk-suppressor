@@ -12,6 +12,7 @@ APP_DIR_NAME = "lan-mic-crosstalk-suppressor"
 
 SUPPRESSION_MODES = ("mute", "duck")
 SHARED_KEY_MAX_LENGTH = 128
+LANGUAGE_SETTINGS = ("auto", "vi", "en")
 
 
 @dataclass
@@ -22,8 +23,14 @@ class AppConfig:
     sample_rate: int = 48000
     block_size: int = 480  # 10 ms at 48 kHz
 
+    # --- interface ---
+    language: str = "auto"  # "auto" follows Windows' display language
+    check_updates: bool = True
+
     # --- network ---
     peer_ip: str = ""
+    peer_name: str = ""  # name the peer announced, to follow it if its address changes
+    discovery_enabled: bool = True
     local_port: int = 50505
     peer_port: int = 50505
     send_rate_hz: float = 100.0
@@ -39,6 +46,8 @@ class AppConfig:
     suppression_mode: str = "mute"
     duck_gain_db: float = -30.0
     calibrated: bool = False  # set once Auto Calibrate Bleed has succeeded
+    calibration_dismissed: bool = False  # the user skipped the first-run calibration
+    auto_tune: bool = True  # learn Bleed Offset and both thresholds while running
 
     # --- envelope ---
     attack_ms: float = 3.0
@@ -85,6 +94,10 @@ def _coerce(name: str, value, default):
         return value if isinstance(value, str) and value else None
     if name == "suppression_mode":
         return value if value in SUPPRESSION_MODES else default
+    if name == "language":
+        return value if value in LANGUAGE_SETTINGS else default
+    if name == "peer_name":
+        return value.strip()[:64] if isinstance(value, str) else default
     if name == "shared_key":
         return value.strip()[:SHARED_KEY_MAX_LENGTH] if isinstance(value, str) else default
     if isinstance(default, bool):
