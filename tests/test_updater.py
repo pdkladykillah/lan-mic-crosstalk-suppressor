@@ -120,7 +120,7 @@ def test_fetch_and_install(server, tmp_path):
     exe = tmp_path / EXE
     exe.write_bytes(b"old program")
     seen = []
-    updater.install(release, exe, progress=seen.append)
+    updater.install(release, exe, progress=seen.append, trial=None)
     assert exe.read_bytes() == b"new program" * 1000
     assert updater.old_path(exe).read_bytes() == b"old program"
     assert seen and seen[-1] == 1.0
@@ -132,10 +132,44 @@ def test_install_rejects_a_bad_checksum(server, tmp_path):
     exe = tmp_path / EXE
     exe.write_bytes(b"old program")
     with pytest.raises(UpdateError) as info:
-        updater.install(release, exe)
+        updater.install(release, exe, trial=None)
     assert info.value.code == "update.verify_failed"
     assert exe.read_bytes() == b"old program"
     assert not updater.new_path(exe).exists()
+
+
+def test_install_keeps_the_old_program_when_windows_blocks_the_new_one(server, tmp_path):
+    publish(server, b"new program")
+    release = updater.fetch_latest(current=(0, 3, 0))
+    exe = tmp_path / EXE
+    exe.write_bytes(b"old program")
+
+    def blocked(path):
+        assert path == updater.new_path(exe)
+        raise UpdateError("An Application Control policy has blocked this file", code="update.blocked")
+
+    with pytest.raises(UpdateError) as info:
+        updater.install(release, exe, trial=blocked)
+    assert info.value.code == "update.blocked"
+    assert exe.read_bytes() == b"old program"
+    assert not updater.new_path(exe).exists()
+    assert not updater.old_path(exe).exists()
+
+
+def test_trial_run_reports_a_file_windows_will_not_start(tmp_path):
+    fake = tmp_path / "not-a-program.exe"
+    fake.write_bytes(b"not a program")
+    with pytest.raises(UpdateError):
+        updater.trial_run(fake)
+
+
+def test_restart_puts_the_old_program_back_when_the_new_one_cannot_start(tmp_path):
+    exe = tmp_path / EXE
+    exe.write_bytes(b"not a program")  # Windows refuses to start it
+    updater.old_path(exe).write_bytes(b"old program")
+    assert updater.restart(exe) is False
+    assert exe.read_bytes() == b"old program"
+    assert not updater.old_path(exe).exists()
 
 
 def test_unreachable_server_raises(monkeypatch):

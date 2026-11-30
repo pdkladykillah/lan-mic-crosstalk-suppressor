@@ -850,7 +850,7 @@ class App(ctk.CTk):
             return
         if self._update_error is not None:
             code, reason = self._update_error
-            text = t(code) if code == "update.not_writable" else t("update.failed", reason=t(code) if code == "update.verify_failed" else reason)
+            text = t(code) if code in ("update.not_writable", "update.blocked") else t("update.failed", reason=t(code) if code == "update.verify_failed" else reason)
             color = T.RED_TEXT
         elif self._update_progress is not None:
             text = t("update.downloading", percent=f"{self._update_progress * 100:.0f}")
@@ -1107,6 +1107,14 @@ class App(ctk.CTk):
         )
 
 
+def _message_box(text: str) -> None:
+    """A plain Windows message box, for when the Tk window is already gone."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, APP_TITLE, 0x30)  # MB_ICONWARNING
+
+
 def run_gui(controller: AppController, instance: SingleInstance | None = None) -> int:
     ctk.set_appearance_mode("dark")
     app = App(controller)
@@ -1130,6 +1138,6 @@ def run_gui(controller: AppController, instance: SingleInstance | None = None) -
         controller.shutdown()  # frees the UDP ports before a new copy starts
     if instance is not None:
         instance.release()  # or the updated copy would find us and exit
-    if app.restart_exe is not None:
-        updater.restart(app.restart_exe)
+    if app.restart_exe is not None and not updater.restart(app.restart_exe):
+        _message_box(t("update.restart_blocked"))
     return 0

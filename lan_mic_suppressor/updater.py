@@ -167,8 +167,51 @@ def swap_executable(exe_path: Path, new_exe: Path) -> None:
         raise
 
 
-def install(release: Release, exe_path: Path, progress=None, timeout: float = 30.0) -> None:
-    """Download, verify and swap in `release`. Raises UpdateError."""
+def independent_env() -> dict:
+    """Environment for starting another copy of the .exe.
+
+    A one-file PyInstaller program unpacks itself into a temp folder and
+    passes its location to child processes. A child that is a separate copy
+    of the program (the updated one, or the trial run) must unpack its own,
+    or it uses the parent's folder, which disappears when the parent exits.
+    """
+    env = dict(os.environ)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
+# Windows error codes meaning "a policy refused to run this file": Smart App
+# Control / WDAC (4551), a group policy (1260), or antivirus (225).
+_BLOCKED_ERRORS = {4551, 1260, 225}
+
+
+def trial_run(exe: Path, timeout: float = 60.0) -> None:
+    """Start `exe --version` once, before it replaces the working program.
+
+    Smart App Control and other application control policies judge each new
+    file on its own. A blocked update used to be swapped in anyway, and the
+    restart then failed with the old program already moved aside. Raises
+    UpdateError if Windows refuses to start the file; a slow start (an
+    antivirus scan) is not an error.
+    """
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        process = subprocess.Popen([str(exe), "--version"], creationflags=flags, env=independent_env(),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        code = "update.blocked" if getattr(exc, "winerror", None) in _BLOCKED_ERRORS else "update.failed"
+        raise UpdateError(str(exc), code=code) from exc
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+
+
+def install(release: Release, exe_path: Path, progress=None, timeout: float = 30.0, trial=trial_run) -> None:
+    """Download, verify, test-start and swap in `release`. Raises UpdateError.
+
+    `trial` starts the downloaded file once before the swap (None skips it).
+    """
     folder = exe_path.parent
     if not os.access(folder, os.W_OK):
         raise UpdateError("folder is read-only", code="update.not_writable")
@@ -182,8 +225,11 @@ def install(release: Release, exe_path: Path, progress=None, timeout: float = 30
         if sha256_file(staged) != expected:
             staged.unlink(missing_ok=True)
             raise UpdateError("checksum mismatch", code="update.verify_failed")
+        if trial is not None:
+            trial(staged)
         swap_executable(exe_path, staged)
     except UpdateError:
+        staged.unlink(missing_ok=True)
         raise
     except PermissionError as exc:
         staged.unlink(missing_ok=True)
@@ -207,9 +253,25 @@ def cleanup_old(exe_path: Path, attempts: int = 10, delay_s: float = 0.5) -> boo
     return False
 
 
-def restart(exe_path: Path) -> None:
-    """Start the (new) program detached from this one."""
+def restart(exe_path: Path) -> bool:
+    """Start the (new) program detached from this one.
+
+    If Windows refuses to start it, put the previous program back (it is
+    `<exe>.old`, still the file of this process, and Windows allows renaming
+    a running .exe) and return False, so the next start uses a working file.
+    """
     flags = 0
     if sys.platform == "win32":
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-    subprocess.Popen([str(exe_path)], close_fds=True, creationflags=flags)
+    try:
+        subprocess.Popen([str(exe_path)], close_fds=True, creationflags=flags, env=independent_env())
+        return True
+    except OSError:
+        old = old_path(exe_path)
+        if old.exists():
+            try:
+                exe_path.unlink(missing_ok=True)
+                old.rename(exe_path)
+            except OSError:
+                pass
+        return False
