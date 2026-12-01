@@ -222,6 +222,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "update.up_to_date": "You have the latest version ({version}).",
         "update.source": "Running from source: update with git pull.",
         "update.auto_check": "Check for updates when the app starts",
+        "shell.start_with_windows": "Start with Windows (in the tray, engine started)",
+        "shell.start_menu": "Show in the Start menu and Windows Search",
+        "shell.exe_only": "Start with Windows and the Start menu entry are only available in the .exe.",
+        "shell.failed": "Could not update the Start menu shortcut or the startup entry: {reason}",
         "update.check_failed": "Could not reach GitHub ({reason}).",
         # ---- help
         "help.title": "Help",
@@ -415,6 +419,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "update.up_to_date": "Bạn đang dùng bản mới nhất ({version}).",
         "update.source": "Đang chạy từ mã nguồn: cập nhật bằng git pull.",
         "update.auto_check": "Kiểm tra cập nhật khi mở ứng dụng",
+        "shell.start_with_windows": "Khởi động cùng Windows (chạy ngầm ở khay và tự Bắt đầu)",
+        "shell.start_menu": "Hiện trong menu Start và Windows Search",
+        "shell.exe_only": "Khởi động cùng Windows và mục trong menu Start chỉ có ở bản .exe.",
+        "shell.failed": "Không cập nhật được shortcut menu Start hoặc mục khởi động: {reason}",
         "update.check_failed": "Không kết nối được GitHub ({reason}).",
         # ---- help
         "help.title": "Hướng dẫn",

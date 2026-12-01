@@ -56,8 +56,19 @@ class HelpWindow(ctk.CTkToplevel):
         if app.c.cfg.check_updates:
             self._auto.select()
         self._auto.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self._startup = focusable_checkbox(ctk.CTkCheckBox(update, text=t("shell.start_with_windows"), command=self._toggle_shell))
+        self._menu = focusable_checkbox(ctk.CTkCheckBox(update, text=t("shell.start_menu"), command=self._toggle_shell))
+        for box, on in ((self._startup, app.c.cfg.start_with_windows), (self._menu, app.c.cfg.start_menu_shortcut)):
+            if on:
+                box.select()
+            if not updater.is_frozen():
+                box.configure(state="disabled")
+        self._startup.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self._menu.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self._status = ctk.CTkLabel(update, text="", anchor="w", justify="left", wraplength=540, text_color=T.TEXT_DIM)
-        self._status.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self._status.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        if not updater.is_frozen():
+            self._status.configure(text=t("shell.exe_only"))
 
         self.after(200, self._take_focus)
 
@@ -69,6 +80,15 @@ class HelpWindow(ctk.CTkToplevel):
     def _toggle_auto(self) -> None:
         self._app.c.update(check_updates=bool(self._auto.get()))
         self._app.schedule_save()
+
+    def _toggle_shell(self) -> None:
+        self._app.c.update(start_with_windows=bool(self._startup.get()), start_menu_shortcut=bool(self._menu.get()))
+        self._app.schedule_save()
+        self._app.sync_shell(report=self.show_shell_error)
+
+    def show_shell_error(self, error: str | None) -> None:
+        if self.winfo_exists() and error:
+            self._status.configure(text=t("shell.failed", reason=error), text_color=T.RED_TEXT)
 
     def _check_now(self) -> None:
         if not updater.is_frozen():

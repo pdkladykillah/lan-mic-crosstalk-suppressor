@@ -26,6 +26,9 @@ class AppConfig:
     # --- interface ---
     language: str = "auto"  # "auto" follows Windows' display language
     check_updates: bool = True
+    start_menu_shortcut: bool = True  # .exe only: Start menu entry, found by Windows Search
+    start_with_windows: bool = False  # .exe only: start hidden in the tray and start the engine
+    shortcut_exe: str = ""  # the .exe the Start menu shortcut was last written for
 
     # --- network ---
     peer_ip: str = ""

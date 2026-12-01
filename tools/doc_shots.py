@@ -136,6 +136,10 @@ def main() -> int:
     app._toggle_settings()
     app._toggle_lan_advanced()
 
+    # Readers run the .exe: show its Help window, where the Start menu and
+    # startup options are enabled, not the "only in the .exe" note.
+    from lan_mic_suppressor import updater
+    updater.is_frozen = lambda: True
     app.open_help()
     pump(app, 0.8)
     shot(app._help, "06-huong-dan.png")

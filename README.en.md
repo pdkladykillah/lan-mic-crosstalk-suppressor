@@ -55,6 +55,8 @@ Pressing X on the window minimizes the app to the system tray and the engine kee
 
 Only one copy runs per Windows session: opening the app while it is already running (even hidden in the tray) brings that window to the front instead of starting a second copy. Two copies would both play into VB-CABLE and Windows would mix the two streams. `--headless` and `--list-devices` are not limited.
 
+The `.exe` adds a Start menu shortcut so Windows Search finds it, and can start with Windows: hidden in the tray with the engine started (`--background`). Both options are in the Help window; the shortcut lives in `%APPDATA%\Microsoft\Windows\Start Menu\Programs` and the startup entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, both for the current user only.
+
 ## Reading the interface
 
 | Badge | Meaning |
@@ -130,7 +132,7 @@ python -m lan_mic_suppressor --list-devices
 python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone" --save
 ```
 
-`--headless` runs the engine in the console without opening the interface. `--bind IP` listens for UDP on one network adapter only. `--key TEXT` sets the Shared Key. `--lang vi|en|auto` chooses the language. `--update` (`.exe` build only) installs a new version if there is one, then exits. `--config PATH` uses a different configuration file.
+`--headless` runs the engine in the console without opening the interface. `--bind IP` listens for UDP on one network adapter only. `--key TEXT` sets the Shared Key. `--lang vi|en|auto` chooses the language. `--background` starts hidden in the tray with the engine started. `--update` (`.exe` build only) installs a new version if there is one, then exits. `--config PATH` uses a different configuration file.
 
 ## Known limitations
 
@@ -167,7 +169,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `ui_logic.py` | Input validation, setup steps (no Tk, tested) |
 | `ui_theme.py`, `ui_widgets.py` | Colour palette; level meter, tooltip, keyboard support, slider row |
 | `gui.py`, `calibration_dialog.py`, `help_window.py`, `tray.py` | Main window, calibration, help, tray icon |
-| `icon.py`, `single_instance.py` | Icon drawn in code; one window per Windows session |
+| `icon.py`, `single_instance.py`, `shell_integration.py` | Icon drawn in code; one window per Windows session; Start menu shortcut and start with Windows |
 | `main.py` | Entry point |
 
 The audio callback uses no locks, no logging and no socket calls. It exchanges data with the network and GUI threads through reference assignment and a preallocated ring buffer.

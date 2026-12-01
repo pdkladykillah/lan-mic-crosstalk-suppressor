@@ -32,6 +32,8 @@ Huy hiệu trên cùng cho biết trạng thái mic:
 Bấm X thì app thu xuống khay đồng hồ và vẫn chạy. Muốn thoát hẳn: chuột phải icon → Thoát.
 Mở lại app khi nó đang chạy thì cửa sổ cũ hiện lên, không mở bản thứ hai.
 
+Tìm app: bấm phím Windows, gõ `LAN Mic`. Muốn app tự chạy khi bật máy: **Hướng dẫn** → tick **Khởi động cùng Windows**.
+
 ## Nâng cao
 
 Bấm **Hiện tất cả thông số** (mục Chặn tiếng lọt) và **Nâng cao** (mục Mạng LAN) để thấy các thanh bên dưới. Rê chuột lên tên thanh để xem giải thích.

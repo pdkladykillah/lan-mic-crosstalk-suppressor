@@ -41,6 +41,7 @@ def _parse_args(argv):
     parser.add_argument("--key", help="shared key; the same text on both PCs signs the level packets")
     parser.add_argument("--bind", default="0.0.0.0", metavar="IP", help="local address to listen on (default: all interfaces)")
     parser.add_argument("--lang", choices=("auto", "vi", "en"), help="interface language")
+    parser.add_argument("--background", action="store_true", help="start hidden in the tray and start the engine (used by Start with Windows)")
     parser.add_argument("--update", action="store_true", help="packaged .exe only: install a newer release if there is one, then exit")
     parser.add_argument("--duration", type=float, default=0.0, help="headless: stop after N seconds (0 = until Ctrl+C)")
     parser.add_argument("--save", action="store_true", help="write the options above into the config file")
@@ -159,7 +160,8 @@ def main(argv=None) -> int:
         # VB-CABLE. Bring the running copy to the front instead.
         instance = SingleInstance()
         if not instance.acquire():
-            instance.signal_existing()
+            if not args.background:  # started with Windows twice: stay quiet
+                instance.signal_existing()
             return 0
 
     cfg = load_config(args.config)
@@ -190,6 +192,6 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
-        return run_gui(controller, instance)
+        return run_gui(controller, instance, background=args.background)
     finally:
         _set_timer_resolution(False)

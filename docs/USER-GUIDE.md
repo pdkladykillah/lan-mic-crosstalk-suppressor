@@ -140,6 +140,11 @@ Hover over the name of each setting to see a short explanation.
 - **Shared Key**: optional. Type the same string on both PCs so that every packet carries a signature; then other machines on the network cannot fake the microphone level of the person next to you. Both PCs must have the key, or both must leave it empty.
 - **Find the other PC automatically**: so that the two PCs can find each other, the app sends your **computer name** to every machine on the same LAN, once a second. Untick it if you don't want that; you then have to type the IP.
 
+These two options are in the **Help** window (top-right button), in the `.exe` only:
+
+- **Show in the Start menu and Windows Search** (on by default): the app adds a Start menu shortcut, so pressing the Windows key and typing `LAN Mic` finds it. If you move the `.exe`, the shortcut follows it the next time the app opens.
+- **Start with Windows (in the tray, engine started)** (off by default): when you sign in to Windows, the app starts hidden in the tray and presses **Start Engine** by itself, so Discord gets your microphone right away. If the microphone or the output is still not available after about 30 seconds (a USB headset not plugged in, for example), the window opens with the error.
+
 ## Updates
 
 Each time it opens, the app asks GitHub whether there is a new version. This request contains only the app's name and version. When a new version is available, a notification strip appears with an **Update** button:
@@ -169,7 +174,7 @@ If the `.exe` file is in a read-only folder (for example `C:\Program Files`), th
 - Opening the app again (from the Desktop or Start menu) while it is running brings up the existing window instead of a second copy.
 - Quit completely: right-click the icon in the system tray and choose **Quit**. After quitting, Discord no longer receives sound from `CABLE Output`; to use the microphone normally, change the Input Device in Discord back to the real microphone.
 - Settings are saved automatically to `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Delete this file to return to the defaults.
-- Uninstall: delete the `.exe` file and the `%APPDATA%\lan-mic-crosstalk-suppressor` folder.
+- Uninstall: open **Help**, untick **Start with Windows** and **Show in the Start menu and Windows Search**, quit the app, then delete the `.exe` file and the `%APPDATA%\lan-mic-crosstalk-suppressor` folder.
 
 ## Reporting results
 

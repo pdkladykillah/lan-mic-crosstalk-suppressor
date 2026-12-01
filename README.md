@@ -55,6 +55,8 @@ Bấm X trên cửa sổ sẽ thu ứng dụng xuống system tray và engine v�
 
 Mỗi phiên Windows chỉ chạy một bản: mở ứng dụng khi đã có bản đang chạy (kể cả đang ở tray) thì cửa sổ của bản đó hiện lên, không mở bản thứ hai. Hai bản cùng chạy sẽ cùng phát vào VB-CABLE và Windows trộn hai luồng lại. `--headless` và `--list-devices` không bị giới hạn.
 
+Bản `.exe` tự tạo shortcut trong menu Start để Windows Search tìm thấy, và có thể khởi động cùng Windows: chạy ngầm ở khay và tự Bắt đầu (`--background`). Hai tùy chọn nằm trong cửa sổ Hướng dẫn; shortcut ở `%APPDATA%\Microsoft\Windows\Start Menu\Programs`, mục khởi động ở `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, đều chỉ cho người dùng hiện tại.
+
 ## Đọc giao diện
 
 | Huy hiệu | Nghĩa |
@@ -130,7 +132,7 @@ python -m lan_mic_suppressor --list-devices
 python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone" --save
 ```
 
-`--headless` chạy engine trong console, không mở giao diện. `--bind IP` chỉ nghe UDP trên một card mạng. `--key TEXT` đặt Shared Key. `--lang vi|en|auto` chọn ngôn ngữ. `--update` (chỉ bản `.exe`) cài bản mới nếu có rồi thoát. `--config PATH` dùng file cấu hình khác.
+`--headless` chạy engine trong console, không mở giao diện. `--bind IP` chỉ nghe UDP trên một card mạng. `--key TEXT` đặt Shared Key. `--lang vi|en|auto` chọn ngôn ngữ. `--update` (chỉ bản `.exe`) cài bản mới nếu có rồi thoát. `--background` mở ẩn ở khay và tự Bắt đầu. `--config PATH` dùng file cấu hình khác.
 
 ## Hạn chế đã biết
 
@@ -167,7 +169,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `ui_logic.py` | Kiểm tra ô nhập, các bước thiết lập (không dùng Tk, có test) |
 | `ui_theme.py`, `ui_widgets.py` | Bảng màu; thanh mức âm lượng, tooltip, hỗ trợ bàn phím, hàng thanh trượt |
 | `gui.py`, `calibration_dialog.py`, `help_window.py`, `tray.py` | Cửa sổ chính, hiệu chuẩn, hướng dẫn, biểu tượng tray |
-| `icon.py`, `single_instance.py` | Icon vẽ bằng mã; chỉ cho chạy một cửa sổ mỗi phiên Windows |
+| `icon.py`, `single_instance.py`, `shell_integration.py` | Icon vẽ bằng mã; chỉ cho chạy một cửa sổ mỗi phiên Windows; shortcut menu Start và khởi động cùng Windows |
 | `main.py` | Điểm vào |
 
 Audio callback không dùng lock, không log, không gọi socket. Nó trao đổi với luồng mạng và GUI qua phép gán tham chiếu và một ring buffer cấp phát sẵn.

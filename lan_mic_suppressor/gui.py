@@ -17,7 +17,7 @@ from pathlib import Path
 
 import customtkinter as ctk
 
-from . import i18n, updater
+from . import i18n, shell_integration, updater
 from . import ui_theme as T
 from .app import AppController
 from .audio_engine import AudioDeviceError, is_virtual_cable, list_devices, rescan_devices
@@ -816,6 +816,35 @@ class App(ctk.CTk):
             self._tray_notice_shown = True
             self.tray.notify(t("tray.notice"))
 
+    # ------------------------------------------------------------ Windows integration
+
+    def sync_shell(self, report=None) -> None:
+        """Bring the Start menu shortcut and the startup entry in line with the
+        settings, in the background. `report(error)` runs on the Tk thread."""
+        if not updater.is_frozen():
+            return
+        cfg = self.c.cfg
+        exe = Path(sys.executable)
+        args = (exe, cfg.start_menu_shortcut, cfg.start_with_windows, cfg.shortcut_exe)
+
+        def work() -> None:
+            result = shell_integration.sync(*args)
+            self.events.put(("shell-synced", result, report))
+
+        threading.Thread(target=work, name="shell-sync", daemon=True).start()
+
+    def start_in_background(self, attempts: int = 6) -> None:
+        """Started with Windows: stay in the tray and start the engine. A USB
+        headset can appear a few seconds after sign-in, so retry before giving
+        up and showing the window with the error."""
+        self._start_engine()
+        if self.c.engine.running:
+            return
+        if attempts > 1:
+            self.after(5000, lambda: self.start_in_background(attempts - 1))
+        else:
+            self.deiconify()
+
     def quit_app(self) -> None:
         self._closing = True
         self._save()
@@ -1006,6 +1035,15 @@ class App(ctk.CTk):
             self._update_error = (first, second)
             self._update_progress = None
             self._show_update_banner()
+        elif kind == "shell-synced":
+            result, report = first, second
+            if result.shortcut_exe != self.c.cfg.shortcut_exe:
+                self.c.update(shortcut_exe=result.shortcut_exe)
+                self.schedule_save()
+            if report is not None:
+                report(result.error)
+            elif result.error:
+                self.say("shell.failed", error=True, reason=result.error)
         elif kind == "update-installed":
             self._update_text.configure(text=t("update.restarting"), text_color=T.GREEN_TEXT)
             self.restart_exe = first
@@ -1115,7 +1153,7 @@ def _message_box(text: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, text, APP_TITLE, 0x30)  # MB_ICONWARNING
 
 
-def run_gui(controller: AppController, instance: SingleInstance | None = None) -> int:
+def run_gui(controller: AppController, instance: SingleInstance | None = None, background: bool = False) -> int:
     ctk.set_appearance_mode("dark")
     app = App(controller)
     if instance is not None:
@@ -1128,6 +1166,10 @@ def run_gui(controller: AppController, instance: SingleInstance | None = None) -
         app.tray.start()
     except Exception:
         app.tray = None  # no tray available: closing the window quits
+    if background and app.tray is not None:
+        app.withdraw()
+        app.after(500, app.start_in_background)
+    app.sync_shell()
     if updater.is_frozen() and controller.cfg.check_updates:
         app.check_for_update()
     try:

@@ -140,6 +140,11 @@ Rê chuột lên tên mỗi thông số để xem giải thích ngắn.
 - **Khóa chung**: không bắt buộc. Gõ cùng một chuỗi trên cả hai máy để mỗi gói tin mang chữ ký, khi đó máy khác trong mạng không giả được mức âm lượng của người bên cạnh. Hai máy phải cùng có khóa hoặc cùng để trống.
 - **Tự tìm máy kia**: để hai máy tìm nhau, ứng dụng gửi **tên máy tính** của bạn tới mọi máy trong cùng mạng LAN, mỗi giây một lần. Bỏ tick nếu không muốn điều đó; khi ấy phải gõ IP.
 
+Hai tùy chọn sau nằm trong cửa sổ **Hướng dẫn** (nút góc trên bên phải), chỉ có ở bản `.exe`:
+
+- **Hiện trong menu Start và Windows Search** (bật sẵn): ứng dụng tạo shortcut trong menu Start, nên bấm phím Windows rồi gõ `LAN Mic` là thấy. Dời file `.exe` sang chỗ khác thì lần mở sau shortcut tự trỏ theo.
+- **Khởi động cùng Windows** (tắt sẵn): khi đăng nhập Windows, ứng dụng chạy ngầm ở khay đồng hồ và tự bấm **Bắt đầu**, nên Discord có tiếng micro ngay. Nếu micro hay đầu ra chưa sẵn sàng sau khoảng 30 giây (ví dụ tai nghe USB chưa cắm), cửa sổ hiện ra kèm lỗi.
+
 ## Cập nhật
 
 Mỗi lần mở, ứng dụng hỏi GitHub xem có bản mới không. Yêu cầu này chỉ chứa tên và phiên bản ứng dụng. Khi có bản mới, một dải thông báo hiện ra với nút **Cập nhật**:
@@ -169,7 +174,7 @@ Nếu file `.exe` nằm trong thư mục chỉ đọc (ví dụ `C:\Program File
 - Mở lại ứng dụng (từ Desktop hay menu Start) khi nó đang chạy: cửa sổ đang có sẽ hiện lên, không mở thêm bản thứ hai.
 - Thoát hẳn: chuột phải vào biểu tượng ở khay hệ thống, chọn **Thoát**. Sau khi thoát, Discord không còn nhận được tiếng từ `CABLE Output`; muốn dùng micro bình thường thì đổi Input Device trong Discord về micro thật.
 - Cài đặt được lưu tự động ở `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Xóa file này để trở về mặc định.
-- Gỡ bỏ: xóa file `.exe` và thư mục `%APPDATA%\lan-mic-crosstalk-suppressor`.
+- Gỡ bỏ: mở **Hướng dẫn**, bỏ tick **Khởi động cùng Windows** và **Hiện trong menu Start và Windows Search**, thoát ứng dụng, rồi xóa file `.exe` và thư mục `%APPDATA%\lan-mic-crosstalk-suppressor`.
 
 ## Báo lại kết quả
 

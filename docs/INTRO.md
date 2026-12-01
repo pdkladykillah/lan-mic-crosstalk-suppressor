@@ -32,6 +32,8 @@ The badge at the top shows the microphone status:
 Pressing X minimizes the app to the tray by the clock, and it keeps running. To quit completely: right-click the icon → Quit.
 Opening the app again while it runs brings up the same window, not a second copy.
 
+To find the app: press the Windows key and type `LAN Mic`. To have it start when the PC starts: **Help** → tick **Start with Windows**.
+
 ## Advanced
 
 Press **Show all settings** (Gate section) and **Show advanced** (LAN section) to see the sliders below. Hover over a slider's name to see an explanation.
