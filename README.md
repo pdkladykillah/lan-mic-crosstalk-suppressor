@@ -125,6 +125,16 @@ Mặc định gói UDP không được ký: máy nào trong LAN giả được �
 - Key lưu dạng văn bản thường trong `config.json`.
 - Key không chống được phát lại: gói đã bắt được trên mạng có thể được gửi lại trong lúc máy kia im lặng hoặc offline quá 0,2 giây.
 
+## Thử nghiệm: khử bằng âm thanh máy kia
+
+Tắt sẵn; bật bằng ô cuối panel Gate (`reference_cancel` trong `config.json`), phải bật trên cả hai máy.
+
+- `audio_link.py`: mỗi 10 ms gửi micro gốc dạng PCM 16-bit 48 kHz trên cùng socket UDP (`version` 3, hoặc 4 kèm HMAC khi có Shared Key), khoảng 97 KB/s mỗi chiều. Bản cũ coi các gói này là gói hỏng và bỏ qua. Bộ đệm chống giật giữ khoảng 20 ms, bù lệch đồng hồ hai card âm thanh bằng cách bỏ hoặc lặp một mẫu.
+- `crosstalk_cancel.py`: bộ lọc thích nghi NLMS miền tần số, chia khối (300 ms, 30 khối 10 ms). Chỉ học khi gate ở trạng thái CROSSTALK (người kia nói một mình); lúc hai người cùng nói chỉ trừ. Micro được làm trễ để tham chiếu đến trước; độ trễ đo bằng GCC-PHAT mỗi 5 giây trên các khối người kia nói một mình, rồi đặt bằng tuổi tham chiếu + 10 ms (20–150 ms).
+- Mức âm lượng gửi cho máy kia vẫn đo trên micro gốc, không trễ.
+- Mô phỏng (`tools\cancel_sim.py`): giọng người kia giảm 21,7 dB khi họ nói một mình, 16,9 dB khi hai người cùng nói; phòng vang 0,6 s: 18,7 / 16,4 dB; lệch đồng hồ 50 ppm: 14,7 / 13,1 dB; mất 2 % gói: 14,5 / 13,5 dB; giọng của mình không đổi. Chưa thử trên hai máy thật.
+- Chi phí: luồng âm thanh khoảng 0,15 ms mỗi khối 10 ms khi đo riêng (`tools\bench_cancel.py`), khoảng 0,8 ms khi chạy cùng giao diện.
+
 ## Dòng lệnh
 
 ```powershell
@@ -165,6 +175,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `config.py` | Mặc định, kiểm tra giá trị, đọc/ghi JSON |
 | `app.py` | Nối các phần trên; dùng chung cho GUI và dòng lệnh |
 | `discovery.py`, `auto_tune.py`, `updater.py` | Tự tìm máy, tự chỉnh thông số, tự cập nhật (xem [Tự động](#tự-động)) |
+| `audio_link.py`, `crosstalk_cancel.py` | Thử nghiệm: gửi micro gốc qua LAN, khử giọng người bên cạnh bằng bộ lọc thích nghi (xem [Thử nghiệm](#thử-nghiệm-khử-bằng-âm-thanh-máy-kia)) |
 | `i18n.py` | Mọi chữ trên giao diện, tiếng Anh và tiếng Việt; lỗi ở lõi mang mã để giao diện dịch |
 | `ui_logic.py` | Kiểm tra ô nhập, các bước thiết lập (không dùng Tk, có test) |
 | `ui_theme.py`, `ui_widgets.py` | Bảng màu; thanh mức âm lượng, tooltip, hỗ trợ bàn phím, hàng thanh trượt |

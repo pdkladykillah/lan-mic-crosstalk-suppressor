@@ -176,6 +176,25 @@ If the `.exe` file is in a read-only folder (for example `C:\Program Files`), th
 - Settings are saved automatically to `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Delete this file to return to the defaults.
 - Uninstall: open **Help**, untick **Start with Windows** and **Show in the Start menu and Windows Search**, quit the app, then delete the `.exe` file and the `%APPDATA%\lan-mic-crosstalk-suppressor` folder.
 
+## Experimental: remove the other person's voice using their PC's audio
+
+The box **Remove the other person's voice using their PC's audio (experimental)** is at the bottom of the **Gate** panel and is off. When ticked:
+
+- Both PCs send their raw microphone audio to each other over the LAN, about 100 KB/s each way. **Tick it on both PCs.**
+- Your PC learns how the other person's voice travels from their microphone to yours and subtracts it. This removes their voice **even while you both talk**, when the ordinary gate has to keep your microphone open.
+- It learns only while the other person talks alone, so at first they need to talk for a few seconds while you stay silent.
+- Your voice reaches Discord about 30–60 ms later. The app measures this delay every 5 seconds.
+
+The line under the box says what is happening:
+
+| Text | Meaning |
+|---|---|
+| No audio from the other PC yet | The other PC has not ticked the box, or a firewall blocks it |
+| Learning | Audio arrives; waiting for the other person to talk alone |
+| Removing about X dB | Working; the larger X, the cleaner (10 dB is clearly quieter) |
+
+The feature has only been tried in a simulation (the other voice about 13–21 dB quieter), not yet on two real PCs. If your own voice sounds distorted or echoey, untick the box to go back. When you report, include X and the `latency` line at the bottom of the window.
+
 ## Reporting results
 
 When testing, the following information helps fix problems fastest:

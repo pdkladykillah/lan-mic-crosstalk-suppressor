@@ -20,6 +20,7 @@ import struct
 import threading
 import time
 
+from .audio_link import JitterBuffer, SendRing, decode_audio, encode_audio, is_audio_packet
 from .constants import SILENCE_DB
 
 PROTOCOL_VERSION = 1  # plain packet, exactly as in the spec
@@ -153,6 +154,15 @@ class PeerLink:
         self.packets_received = 0
         self.packets_dropped = 0
         self.packets_rejected_auth = 0
+        # Experimental raw-audio exchange (audio_link.py), used only while the
+        # "cancel with the other PC's audio" option is on.
+        self.audio_out = SendRing()
+        self.jitter = JitterBuffer()
+        self.send_audio = False
+        self.audio_sent = 0
+        self.audio_received = 0
+        self._audio_at = -math.inf
+        self._audio_seq = 0
         self._key = derive_key(shared_key)
         self._auth_rejected_at = -math.inf
 
@@ -185,6 +195,12 @@ class PeerLink:
             now = self._clock()
         return now - self._remote[1] <= self._timeout
 
+    def receiving_audio(self, now: float | None = None) -> bool:
+        """The peer's raw audio arrived within the last 0.3 s."""
+        if now is None:
+            now = self._clock()
+        return now - self._audio_at <= 0.3
+
     def auth_mismatch(self, now: float | None = None) -> bool:
         """True while the peer is sending packets that fail the shared-key check."""
         if now is None:
@@ -205,6 +221,7 @@ class PeerLink:
     def set_peer(self, peer_ip: str, peer_port: int) -> None:
         self._peer = (peer_ip, peer_port) if peer_ip else None
         self._last_seq = None
+        self.jitter.reset()
 
     def set_key(self, shared_key: str) -> None:
         """Change the shared key. Applies to the next packet in both directions."""
@@ -227,6 +244,7 @@ class PeerLink:
         self._threads = [
             threading.Thread(target=self._send_loop, name="lmcs-send", daemon=True),
             threading.Thread(target=self._recv_loop, name="lmcs-recv", daemon=True),
+            threading.Thread(target=self._audio_send_loop, name="lmcs-audio-send", daemon=True),
         ]
         for thread in self._threads:
             thread.start()
@@ -270,7 +288,42 @@ class PeerLink:
         self.packets_received += 1
         return True
 
+    def handle_audio(self, data: bytes, source_ip: str, now: float) -> bool:
+        """Process one received audio datagram. Returns True if it was accepted."""
+        peer = self._peer
+        if peer is None or source_ip != peer[0]:
+            return False
+        packet = decode_audio(data, self._key)
+        if packet is None:
+            return False
+        sequence, samples = packet
+        self.jitter.put(sequence, samples)
+        self._audio_at = now
+        self.audio_received += 1
+        return True
+
     # ---- threads ----
+
+    def _audio_send_loop(self) -> None:
+        """Sends the blocks the audio callback queued, while sending is on.
+
+        Polls every 2 ms instead of waiting on an event, because setting an
+        event takes a lock, and the audio callback must not."""
+        sock = self._sock
+        while not self._stop.is_set():
+            block = self.audio_out.pop()
+            if block is None:
+                time.sleep(0.002)
+                continue
+            peer = self._peer
+            if not self.send_audio or peer is None:
+                continue
+            try:
+                sock.sendto(encode_audio(self._audio_seq, block, self._key), peer)
+                self._audio_seq = (self._audio_seq + 1) & _SEQ_MASK
+                self.audio_sent += 1
+            except OSError:
+                pass  # same policy as the level sender
 
     def _send_loop(self) -> None:
         sock = self._sock
@@ -296,7 +349,7 @@ class PeerLink:
         sock = self._sock
         while not self._stop.is_set():
             try:
-                data, addr = sock.recvfrom(64)
+                data, addr = sock.recvfrom(2048)
             except TimeoutError:
                 continue
             except OSError:
@@ -306,4 +359,7 @@ class PeerLink:
                 if self._stop.is_set():
                     break
                 continue
-            self.handle_datagram(data, addr[0], self._clock())
+            if is_audio_packet(data):
+                self.handle_audio(data, addr[0], self._clock())
+            else:
+                self.handle_datagram(data, addr[0], self._clock())

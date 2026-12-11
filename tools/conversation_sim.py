@@ -19,7 +19,6 @@ structure of speech (syllables and gaps), not its spectrum.
 
 from __future__ import annotations
 
-import math
 import random
 import sys
 from dataclasses import dataclass, replace
@@ -31,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from lan_mic_suppressor.dsp_gate import GateParams, GateState, SmartGate  # noqa: E402
+from lan_mic_suppressor.dsp_gate import GateParams, SmartGate  # noqa: E402
 
 BLOCK = 480  # 10 ms at 48 kHz
 QUIET = -200.0  # "no sound" before adding the noise floor

@@ -153,6 +153,45 @@ def test_callback_gates_audio_and_publishes_level():
     assert engine.xruns == 0 and engine.last_error is None
 
 
+def test_callback_with_the_reference_option():
+    from lan_mic_suppressor.crosstalk_cancel import ReferencePath
+
+    link = PeerLink(peer_ip="192.168.1.20")
+    engine = AudioEngine(SmartGate(GateParams(lookahead_ms=0.0)), link)
+    engine.reference = ReferencePath(delay_ms=50.0, partitions=4)
+    amplitude = 10.0 ** (-28.0 / 20.0)
+    indata = np.full((480, 1), amplitude, dtype=np.float32)
+    outdata = np.empty((480, 1), dtype=np.float32)
+
+    engine._callback(indata, outdata, 480, None, None)
+    sent = link.audio_out.pop()
+    np.testing.assert_array_equal(sent, indata[:, 0])  # the raw block goes to the peer
+    # The level for the peer is the raw, undelayed one, not the gate's delayed copy.
+    assert link.mailbox.take_max() == pytest.approx(-28.0, abs=0.01)
+    assert not outdata.any()  # the first 50 ms are the microphone delay
+    assert engine.last_error is None
+
+    # A block size the canceller does not support bypasses it.
+    small = np.full((256, 1), amplitude, dtype=np.float32)
+    engine._callback(small, np.empty((256, 1), dtype=np.float32), 256, None, None)
+    assert link.audio_out.pop() is None and engine.last_error is None
+
+
+def test_controller_switches_the_reference_option(tmp_path):
+    from lan_mic_suppressor.app import AppController
+
+    ctl = AppController(replace(AppConfig(), discovery_enabled=False), config_path=tmp_path / "c.json")
+    assert ctl.engine.reference is None and not ctl.link.send_audio and ctl.reference_status() is None
+    ctl.update(reference_cancel=True)
+    assert ctl.engine.reference is not None and ctl.link.send_audio
+    status = ctl.reference_status()
+    assert status["receiving"] is False and status["delay_ms"] == 50.0
+    ctl.update(block_size=256)  # unsupported block size: switched off
+    assert ctl.engine.reference is None and not ctl.link.send_audio
+    ctl.update(block_size=480, reference_cancel=False)
+    assert ctl.engine.reference is None
+
+
 def test_callback_survives_an_exception():
     class Broken:
         snapshot = None

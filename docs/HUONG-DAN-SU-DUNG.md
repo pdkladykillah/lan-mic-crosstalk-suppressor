@@ -176,6 +176,25 @@ Nếu file `.exe` nằm trong thư mục chỉ đọc (ví dụ `C:\Program File
 - Cài đặt được lưu tự động ở `%APPDATA%\lan-mic-crosstalk-suppressor\config.json`. Xóa file này để trở về mặc định.
 - Gỡ bỏ: mở **Hướng dẫn**, bỏ tick **Khởi động cùng Windows** và **Hiện trong menu Start và Windows Search**, thoát ứng dụng, rồi xóa file `.exe` và thư mục `%APPDATA%\lan-mic-crosstalk-suppressor`.
 
+## Thử nghiệm: khử giọng người bên cạnh bằng âm thanh máy của họ
+
+Ô **Khử giọng người bên cạnh bằng âm thanh máy của họ (thử nghiệm)** nằm cuối panel **Chặn tiếng lọt** và tắt sẵn. Khi tick:
+
+- Hai máy gửi âm thanh micro gốc cho nhau qua mạng LAN, khoảng 100 KB/s mỗi chiều. **Phải tick trên cả hai máy.**
+- Máy bạn học xem giọng người bên cạnh đi từ micro của họ sang micro của bạn thế nào, rồi trừ phần đó đi. Cách này bỏ được giọng họ **cả khi hai người cùng nói**, lúc bộ chặn thông thường phải để micro mở.
+- Ứng dụng chỉ học khi người bên cạnh nói một mình, nên lúc đầu cần họ nói vài giây trong khi bạn im lặng.
+- Giọng bạn đến Discord trễ thêm khoảng 30–60 ms. Ứng dụng tự đo độ trễ này mỗi 5 giây.
+
+Dòng chữ dưới ô cho biết tình trạng:
+
+| Dòng chữ | Nghĩa |
+|---|---|
+| Chưa nhận được âm thanh từ máy kia | Máy kia chưa tick ô này, hoặc tường lửa chặn |
+| Đang học | Đã nhận âm thanh, chờ người bên cạnh nói một mình |
+| Đang khử khoảng X dB | Đang hoạt động; X càng lớn càng sạch (10 dB nghe đã giảm rõ) |
+
+Tính năng mới chỉ được thử trên mô phỏng (giảm khoảng 13–21 dB giọng người bên cạnh), chưa thử trên hai máy thật. Nếu thấy giọng mình bị méo hay vọng, bỏ tick là trở lại như cũ. Khi báo lại, hãy ghi con số X và dòng `trễ` ở cuối cửa sổ.
+
 ## Báo lại kết quả
 
 Khi thử, những thông tin sau giúp sửa lỗi nhanh nhất:

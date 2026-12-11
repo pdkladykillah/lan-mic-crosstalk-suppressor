@@ -52,6 +52,10 @@ class AppConfig:
     calibration_dismissed: bool = False  # the user skipped the first-run calibration
     auto_tune: bool = True  # learn Bleed Offset and both thresholds while running
 
+    # --- experimental: cancel the neighbour with the other PC's raw audio ---
+    reference_cancel: bool = False  # off unless ticked; both PCs must tick it
+    reference_delay_ms: float = 50.0  # starting microphone delay; corrected while running
+
     # --- envelope ---
     attack_ms: float = 3.0
     hold_ms: float = 150.0
@@ -87,6 +91,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "release_ms": (0.0, 500.0),
     "local_hold_ms": (0.0, 1000.0),
     "lookahead_ms": (0.0, 30.0),
+    "reference_delay_ms": (20.0, 150.0),
 }
 
 _DEFAULTS = AppConfig()

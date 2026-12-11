@@ -11,9 +11,10 @@ from dataclasses import dataclass
 
 from . import i18n
 from .constants import SILENCE_DB
-from .dsp_gate import SmartGate
+from .dsp_gate import GateState, SmartGate, rms_db
 
 VIRTUAL_CABLE_HINT = "CABLE Input"
+REFERENCE_BLOCK = 480  # the reference canceller works on 10 ms blocks at 48 kHz
 
 
 class AudioDeviceError(RuntimeError):
@@ -129,6 +130,9 @@ class AudioEngine:
     def __init__(self, gate: SmartGate, link=None) -> None:
         self._gate = gate
         self._link = link
+        # Experimental reference cancellation (crosstalk_cancel.ReferencePath),
+        # swapped in and out by AppController; None while the option is off.
+        self.reference = None
         self._stream = None
         self._out_channels = 1
         self.xruns = 0
@@ -200,12 +204,23 @@ class AudioEngine:
             link = self._link
             remote_db = link.remote_db() if link is not None else SILENCE_DB
             gate = self._gate
-            out = gate.process(indata[:, 0], remote_db)
+            raw = indata[:, 0]
+            mic = raw
+            reference = self.reference
+            referenced = reference is not None and link is not None and frames == REFERENCE_BLOCK
+            if referenced:
+                link.audio_out.push(raw)  # raw microphone for the other PC
+                # Learn only while the gate says the neighbour talks alone.
+                learn = gate.snapshot.state is GateState.CROSSTALK
+                mic = reference.process(raw, link.jitter, learn)
+            out = gate.process(mic, remote_db)
             outdata[:, 0] = out
             if self._out_channels > 1:
                 outdata[:, 1] = out
             if link is not None:
-                link.mailbox.push(gate.snapshot.local_db)
+                # The peer's gate needs this microphone's level as it is now:
+                # with the reference on, the gate sees a delayed, cleaned copy.
+                link.mailbox.push(rms_db(raw) if referenced else gate.snapshot.local_db)
         except Exception as exc:  # never let an exception kill the stream
             outdata.fill(0.0)
             self.last_error = repr(exc)

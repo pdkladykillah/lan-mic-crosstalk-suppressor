@@ -125,6 +125,16 @@ By default UDP packets are not signed: any machine on the LAN that can spoof the
 - The key is stored as plain text in `config.json`.
 - The key does not protect against replay: a packet captured on the network can be sent again while the other PC is silent or has been offline for more than 0.2 seconds.
 
+## Experimental: cancelling with the other PC's audio
+
+Off by default; turned on with the box at the bottom of the Gate panel (`reference_cancel` in `config.json`), on both PCs.
+
+- `audio_link.py`: every 10 ms the raw microphone goes out as 16-bit 48 kHz PCM on the same UDP socket (`version` 3, or 4 with an HMAC when a Shared Key is set), about 97 KB/s each way. Older versions drop these datagrams as malformed. A jitter buffer holds about 20 ms and absorbs the drift between the two sound cards by skipping or repeating one sample.
+- `crosstalk_cancel.py`: partitioned-block frequency-domain NLMS (300 ms, 30 blocks of 10 ms). It learns only while the gate is in CROSSTALK (the other person alone); during double-talk it only subtracts. The microphone is delayed so the reference arrives first; the delay is measured with GCC-PHAT every 5 s on the blocks where the other person talks alone and set to the reference's age + 10 ms (20–150 ms).
+- The level sent to the other PC is still measured on the raw, undelayed microphone.
+- Simulation (`tools\cancel_sim.py`): the other voice 21.7 dB quieter while they talk alone and 16.9 dB while both talk; 0.6 s reverberation: 18.7 / 16.4 dB; 50 ppm clock drift: 14.7 / 13.1 dB; 2 % packets lost: 14.5 / 13.5 dB; your own voice unchanged. Not yet tried on two real PCs.
+- Cost: about 0.15 ms of the audio callback per 10 ms block measured alone (`tools\bench_cancel.py`), about 0.8 ms with the window running.
+
 ## Command line
 
 ```powershell
@@ -165,6 +175,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `config.py` | Defaults, value validation, JSON read/write |
 | `app.py` | Ties the parts above together; shared by the GUI and the command line |
 | `discovery.py`, `auto_tune.py`, `updater.py` | Automatic discovery, automatic tuning, self-update (see [Automation](#automation)) |
+| `audio_link.py`, `crosstalk_cancel.py` | Experimental: raw microphone over the LAN, adaptive cancellation of the other voice (see [Experimental](#experimental-cancelling-with-the-other-pcs-audio)) |
 | `i18n.py` | All interface text, in English and Vietnamese; errors in the core carry a code for the interface to translate |
 | `ui_logic.py` | Input validation, setup steps (no Tk, tested) |
 | `ui_theme.py`, `ui_widgets.py` | Colour palette; level meter, tooltip, keyboard support, slider row |

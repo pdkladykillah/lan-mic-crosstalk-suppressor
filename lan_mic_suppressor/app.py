@@ -16,9 +16,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import i18n
-from .audio_engine import AudioEngine
+from .audio_engine import REFERENCE_BLOCK, AudioEngine
 from .auto_tune import TUNED_KEYS, AutoTuner
 from .config import AppConfig, save_config
+from .crosstalk_cancel import FS, ReferencePath
 from .discovery import Discovery, SeenPeer
 from .dsp_gate import GateParams, SmartGate
 from .network import PeerLink
@@ -27,6 +28,7 @@ _WSAEACCES = 10013
 _WSAEADDRINUSE = 10048
 TUNER_SAMPLE_S = 0.01
 TUNER_PROPOSE_S = 1.0
+REFERENCE_CHECK_S = 5.0  # how often the experimental option re-measures the reference's age
 # Tried in order when the configured level port cannot be opened at start-up
 # (taken, or reserved by Windows; see discovery.DISCOVERY_PORTS). The peer
 # learns the new port from the discovery beacon.
@@ -79,6 +81,7 @@ class AppController:
         self._events: list[tuple[str, dict]] = []
         self._tuner_stop = threading.Event()
         self._tuner_thread: threading.Thread | None = None
+        self._apply_reference()
 
     # ---- network ----
 
@@ -153,7 +156,12 @@ class AppController:
     def _tuner_loop(self) -> None:
         next_sample = time.perf_counter()
         next_proposal = next_sample + TUNER_PROPOSE_S
+        next_reference_check = next_sample + REFERENCE_CHECK_S
         while not self._tuner_stop.is_set():
+            path = self.engine.reference
+            if path is not None and self.engine.running and time.perf_counter() >= next_reference_check:
+                next_reference_check = time.perf_counter() + REFERENCE_CHECK_S
+                path.estimate_delay()  # measures the reference's age; the audio thread applies it
             cfg = self.cfg
             if cfg.auto_tune and self.engine.running:
                 snap = self.gate.snapshot
@@ -186,6 +194,10 @@ class AppController:
             if self.cfg.auto_tune:
                 self.update(**changes)
                 events.append(("tuned", changes))
+        path = self.engine.reference
+        if path is not None and path.delay_ms != self.cfg.reference_delay_ms:
+            # Start from the corrected microphone delay next time.
+            self.update(reference_delay_ms=path.delay_ms)
         if self.cfg.discovery_enabled and self.discovery.running:
             cfg = self.cfg
             proposal = self.discovery.table.proposal(cfg.peer_ip, cfg.peer_port, cfg.peer_name)
@@ -196,6 +208,36 @@ class AppController:
                     name = proposal.get("peer_name") or self.cfg.peer_name
                     events.append(("moved" if had_peer else "paired", {"name": name, "ip": proposal["peer_ip"]}))
         return events
+
+    # ---- experimental reference cancellation ----
+
+    def reference_supported(self, cfg: AppConfig | None = None) -> bool:
+        cfg = cfg or self.cfg
+        return cfg.sample_rate == FS and cfg.block_size == REFERENCE_BLOCK
+
+    def _apply_reference(self) -> None:
+        """Swap the canceller in or out to match the settings (atomic for the callback)."""
+        cfg = self.cfg
+        wanted = cfg.reference_cancel and self.reference_supported(cfg)
+        if wanted and self.engine.reference is None:
+            self.link.jitter.reset()
+            self.engine.reference = ReferencePath(delay_ms=cfg.reference_delay_ms)
+        elif not wanted:
+            self.engine.reference = None
+        self.link.send_audio = wanted
+
+    def reference_status(self) -> dict | None:
+        """For the GUI; None while the option is off."""
+        path = self.engine.reference
+        if path is None:
+            return None
+        return {
+            "receiving": self.link.receiving_audio() and path.receiving,
+            "learned_s": path.adapted_blocks / 100.0,
+            "erle_db": path.canceller.erle_db(),
+            "delay_ms": path.delay_ms,
+            "measured_age_ms": path.measured_age_ms,
+        }
 
     def apply_calibration(self, offset: float, calibrated: bool) -> None:
         self.update(bleed_offset_db=offset, calibrated=calibrated)
@@ -219,6 +261,8 @@ class AppController:
             self.link.set_peer(cfg.peer_ip, cfg.peer_port)
         if cfg.shared_key != old.shared_key:
             self.link.set_key(cfg.shared_key)
+        if (cfg.reference_cancel, cfg.sample_rate, cfg.block_size) != (old.reference_cancel, old.sample_rate, old.block_size):
+            self._apply_reference()
         if cfg.local_port != old.local_port:
             self.discovery.stop()
             self.link.stop()

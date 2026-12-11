@@ -392,9 +392,54 @@ class App(ctk.CTk):
         self._slider(frame, 10, "hold_ms")
         self._slider(frame, 11, "lookahead_ms")
         self._settings_rows = [self.gate_enabled]
+
+        # Experimental, off unless ticked; stays visible below the settings.
+        self.reference_box = focusable_checkbox(ctk.CTkCheckBox(frame, text="", command=self._on_reference_toggle))
+        self._tr(self.reference_box, "gate.reference")
+        if cfg.reference_cancel:
+            self.reference_box.select()
+        self.reference_box.grid(row=12, column=0, columnspan=3, sticky="w", padx=14, pady=(10, 2))
+        Tooltip(self.reference_box, lambda: t("hint.reference"))
+        self.reference_status = ctk.CTkLabel(frame, text="", anchor="w", justify="left", wraplength=520, text_color=T.TEXT_DIM)
+        self.reference_status.grid(row=13, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 10))
+        self.reference_status.grid_remove()
+        self._reference_text = None
+
         self._settings_open = False
         self._show_settings(False)
         self._sync_enabled_states()
+
+    def _on_reference_toggle(self) -> None:
+        self.c.update(reference_cancel=bool(self.reference_box.get()))
+        self.schedule_save()
+        self._refresh_reference()
+
+    def _refresh_reference(self) -> None:
+        """Status line of the experimental option: waiting, learning or working."""
+        controller = self.c
+        status = controller.reference_status()
+        if status is None:
+            if controller.cfg.reference_cancel and not controller.reference_supported():
+                text = (t("reference.unsupported"), T.ORANGE_TEXT)
+            else:
+                text = None
+        elif not controller.engine.running:
+            text = (t("reference.stopped"), T.TEXT_DIM)
+        elif not status["receiving"]:
+            text = (t("reference.waiting"), T.ORANGE_TEXT)
+        elif status["learned_s"] < 5.0:
+            text = (t("reference.learning", seconds=f"{status['learned_s']:.0f}"), T.TEXT_DIM)
+        else:
+            text = (t("reference.working", erle=f"{status['erle_db']:.0f}", delay=f"{status['delay_ms']:.0f}"), T.GREEN_TEXT)
+        if text == self._reference_text:
+            return
+        self._reference_text = text
+        if text is None:
+            self.reference_status.grid_remove()
+        else:
+            self.reference_status.configure(text=text[0], text_color=text[1])
+            self.reference_status.grid()
+            self._grow_to_fit()
 
     def _slider(self, parent, row: int, key: str, with_label: bool = True) -> None:
         lo, hi, step, unit = SLIDERS[key]
@@ -1136,10 +1181,14 @@ class App(ctk.CTk):
         if engine.last_error and engine.last_error != self._reported_error:
             self._reported_error = engine.last_error
             self._note("device.callback_failed", "error", reason=engine.last_error)
+        self._refresh_reference()
         latency = ""
         if running:
             lat_in, lat_out = engine.latency_ms
-            latency = t("stats.latency", inp=f"{lat_in:.0f}", out=f"{lat_out:.0f}", look=f"{controller.cfg.lookahead_ms:.0f}")
+            added = controller.cfg.lookahead_ms
+            if engine.reference is not None:
+                added += engine.reference.delay_ms  # the experimental option delays the microphone
+            latency = t("stats.latency", inp=f"{lat_in:.0f}", out=f"{lat_out:.0f}", look=f"{added:.0f}")
         self.stats.configure(
             text=latency + t("stats.counters", xruns=engine.xruns, sent=link.packets_sent, received=link.packets_received)
         )
