@@ -142,7 +142,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 - The SHA-256 hash of an update only protects against a corrupted download, not against someone who takes over the GitHub account (the hash is in the same release).
 - With every section open at once, the window is about 750 px tall; on a shorter screen the window stops at the screen height and you need to close a section.
 - The latency reported by PortAudio on the development machine (WASAPI, built-in laptop microphone) is about 22 ms in + 32 ms out, higher than the spec's 20 ms target. This number depends on the device.
-- Hold Time applies to every exit from the closed state. If you start talking exactly while the other person is talking loudly, the start of your sentence can be cut by up to the Hold Time.
+- Hold Time keeps the microphone closed only while nothing suggests you are talking. Since 0.4.1, your voice at least 2 dB above the expected bleed opens the microphone at once, even while the other person talks. In the two-talker simulation (`tools\conversation_sim.py`) the share of your speech that was cut fell from 58 % to 0 %; if you talk 10 dB quieter than the other person, about 13 % is still lost.
 - Screen readers cannot read the interface (a Tk limitation); the keyboard does work.
 - The `.exe` file is not digitally signed.
 

@@ -56,6 +56,31 @@ def test_decide(local_db, remote_db, expected):
     assert decide(local_db, remote_db, P) is expected
 
 
+def test_peer_level_explained_by_my_own_voice_is_not_the_peer_talking():
+    # I just said something at -14 dB; the peer's mic hears me about 18 dB
+    # quieter and reports -32 dB a few blocks later, when I am already silent.
+    assert decide(-62.0, -32.0, P) is GateState.CROSSTALK  # without my recent level
+    assert decide(-62.0, -32.0, P, recent_local_db=-14.0) is GateState.LOCAL_GATE
+    # A genuinely loud peer is still the peer, whatever I said before.
+    assert decide(-40.0, -10.0, P, recent_local_db=-14.0) is GateState.CROSSTALK
+
+
+def test_my_speech_breaks_the_crosstalk_hold():
+    gate = SmartGate(P)
+    run(gate, -40.0, -10.0, 30)  # bleed only: closed, hold armed
+    assert gate.snapshot.state is GateState.CROSSTALK
+    out = run(gate, -15.0, -10.0, 10)  # I start talking while the peer talks
+    assert gate.snapshot.state is GateState.OPEN
+    assert abs(out[-1]) > 0.9 * 10 ** (-15 / 20)  # opened within one block, fast
+
+
+def test_hold_still_covers_the_room_echo_after_the_peer_stops():
+    gate = SmartGate(P)
+    run(gate, -30.0, -10.0, 30)  # bleed only
+    run(gate, -38.0, -60.0, 100)  # peer stopped; echo above the noise gate
+    assert gate.snapshot.state is GateState.CROSSTALK
+
+
 def test_decide_local_gate_disabled():
     params = replace(P, local_gate_enabled=False)
     assert decide(-90.0, SILENCE_DB, params) is GateState.OPEN
