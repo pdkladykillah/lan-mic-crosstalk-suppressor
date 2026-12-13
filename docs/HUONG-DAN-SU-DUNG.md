@@ -205,5 +205,6 @@ Khi thử, những thông tin sau giúp sửa lỗi nhanh nhất:
 4. Giá trị **Độ chênh tiếng lọt** ngay sau khi hiệu chuẩn, và sau khoảng 10 phút dùng với chế độ tự động.
 5. Dòng dưới cùng của cửa sổ: `trễ`, `hụt tiếng`, `UDP gửi / nhận`.
 6. Ảnh chụp cửa sổ lúc xảy ra lỗi.
+7. Bản ghi mức âm lượng: mở **Hướng dẫn**, bấm **Ghi mức âm lượng 60 giây** trên cả hai máy cùng lúc, rồi nói chuyện bình thường, có lúc nói chen nhau. Sau 60 giây, dòng dưới cùng cửa sổ hiện đường dẫn file `.csv` trong `Documents\LanMicSuppressor`. File chỉ có mức âm lượng (dB) và trạng thái micro, không có âm thanh.
 
 Gửi qua mục [Issues](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/issues) của dự án.

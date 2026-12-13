@@ -152,7 +152,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 - Mã SHA-256 của bản cập nhật chỉ chống file tải hỏng, không chống người chiếm được tài khoản GitHub (mã nằm cùng release).
 - Mở mọi mục cùng lúc thì cửa sổ cao khoảng 750 px; màn hình thấp hơn thì cửa sổ dừng ở chiều cao màn hình, cần đóng bớt một mục.
 - Độ trễ do PortAudio báo trên máy phát triển (WASAPI, mic laptop tích hợp) là khoảng 22 ms vào + 32 ms ra, cao hơn mục tiêu 20 ms của spec. Con số này phụ thuộc thiết bị.
-- Hold Time chỉ giữ micro đóng khi chưa có dấu hiệu bạn đang nói. Từ bản 0.4.1, giọng bạn to hơn mức tiếng lọt dự kiến ít nhất 2 dB sẽ mở micro ngay, kể cả lúc người bên kia đang nói. Mô phỏng hai người nói chen (`tools\conversation_sim.py`): giọng bị cắt giảm từ 58 % xuống 0 %; nếu bạn nói nhỏ hơn người kia 10 dB thì vẫn mất khoảng 13 %.
+- Hold Time chỉ giữ micro đóng khi chưa có dấu hiệu bạn đang nói. Dấu hiệu là giọng bạn to hơn mức tiếng lọt dự kiến ít nhất 2 dB trong 2 block liền (20 ms), so với mức to nhất của người bên kia trong 60 ms gần nhất. Bản 0.4.1–0.5.0 chỉ cần 1 block và so với mức tức thời, nên các đỉnh nhô của tiếng lọt bị coi là giọng bạn và micro mở cho tiếng lọt đi qua. Mô phỏng có độ nhấp nhô 10 dB của giọng thật (`tools\conversation_sim.py`): tiếng lọt đi qua giảm từ 25 % (0.5.0) xuống khoảng 3 %; khi hai người nói chen, giọng bạn bị cắt khoảng 8 %, nói nhỏ hơn người kia 6 dB thì khoảng 28 %. Các con số này chỉ là mô phỏng, chưa đo trên hai máy thật.
 - Trình đọc màn hình không đọc được giao diện (giới hạn của Tk); bàn phím thì dùng được.
 - File `.exe` chưa được ký số.
 
@@ -161,6 +161,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 ```powershell
 .\.venv\Scripts\python.exe -m pytest           # test, không cần card âm thanh
 .\.venv\Scripts\python.exe tools\bench_gate.py  # thời gian xử lý mỗi block
+.\.venv\Scripts\python.exe tools\replay_levels.py levels-....csv  # chạy lại bản ghi mức âm lượng qua các phiên bản bộ lọc
 .\.venv\Scripts\python.exe tools\ui_shots.py    # chụp mọi trạng thái giao diện vào build\ui-shots
 ```
 

@@ -133,6 +133,7 @@ class AudioEngine:
         # Experimental reference cancellation (crosstalk_cancel.ReferencePath),
         # swapped in and out by AppController; None while the option is off.
         self.reference = None
+        self.recorder = None  # level_recorder.LevelRecorder while recording diagnostics
         self._stream = None
         self._out_channels = 1
         self.xruns = 0
@@ -214,6 +215,10 @@ class AudioEngine:
                 learn = gate.snapshot.state is GateState.CROSSTALK
                 mic = reference.process(raw, link.jitter, learn)
             out = gate.process(mic, remote_db)
+            recorder = self.recorder
+            if recorder is not None:
+                snap = gate.snapshot
+                recorder.add(snap.local_db, snap.remote_db, int(snap.state), snap.gain)
             outdata[:, 0] = out
             if self._out_channels > 1:
                 outdata[:, 1] = out

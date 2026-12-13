@@ -550,6 +550,13 @@ class App(ctk.CTk):
         if not error:
             self._message_job = self.after(int(INFO_SECONDS * 1000), self._clear_message)
 
+    def _message_job_keep(self, key: str, **params) -> None:
+        """An information line that stays until replaced (a file path to note down)."""
+        self.say(key, **params)
+        if self._message_job is not None:
+            self.after_cancel(self._message_job)
+            self._message_job = None
+
     def _clear_message(self) -> None:
         self._message_job = None
         self._message_kind = ""
@@ -1107,6 +1114,10 @@ class App(ctk.CTk):
                 self.schedule_save()
                 self._fill_form()
                 self.say("msg.port_changed", **params)
+            elif event == "recording_saved":
+                self._message_job_keep("diag.saved", **params)
+            elif event == "recording_failed":
+                self.say("diag.failed", error=True, **params)
 
     def _tick(self) -> None:
         if self._closing:

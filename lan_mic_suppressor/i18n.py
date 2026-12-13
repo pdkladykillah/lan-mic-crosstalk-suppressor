@@ -174,6 +174,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "reference.working": "Removing about {erle} dB of the other person's voice. Extra delay {delay} ms.",
         "reference.stopped": "Works while the engine runs.",
         "reference.unsupported": "Needs 48000 Hz and 480-sample blocks (sample_rate and block_size in config.json).",
+        "diag.record": "Record levels for 60 s",
+        "diag.started": "Recording the levels the gate sees for 60 s (no audio). Talk as usual, both at once too.",
+        "diag.needs_engine": "Press Start Engine first: the recording needs the engine running.",
+        "diag.saved": "Levels saved to {path}. Attach this file to your report.",
+        "diag.failed": "The level recording could not be saved: {reason}",
         # ---- footer
         "stats.latency": "latency {inp}+{out}+{look} ms   ",
         "stats.counters": "xruns {xruns}   UDP sent {sent} / received {received}",
@@ -378,6 +383,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "reference.working": "Đang khử khoảng {erle} dB giọng người bên cạnh. Trễ thêm {delay} ms.",
         "reference.stopped": "Hoạt động khi ứng dụng đang chạy.",
         "reference.unsupported": "Cần 48000 Hz và khối 480 mẫu (sample_rate và block_size trong config.json).",
+        "diag.record": "Ghi mức âm lượng 60 giây",
+        "diag.started": "Đang ghi các mức âm lượng ứng dụng thấy trong 60 giây (không ghi âm thanh). Cứ nói chuyện bình thường, có lúc cả hai cùng nói.",
+        "diag.needs_engine": "Hãy bấm Bắt đầu trước: cần ứng dụng đang chạy mới ghi được.",
+        "diag.saved": "Đã lưu mức âm lượng vào {path}. Gửi kèm file này khi báo lỗi.",
+        "diag.failed": "Không lưu được bản ghi mức âm lượng: {reason}",
         # ---- footer
         "stats.latency": "trễ {inp}+{out}+{look} ms   ",
         "stats.counters": "hụt tiếng {xruns}   UDP gửi {sent} / nhận {received}",

@@ -20,6 +20,7 @@ from .audio_engine import REFERENCE_BLOCK, AudioEngine
 from .auto_tune import TUNED_KEYS, AutoTuner
 from .config import AppConfig, save_config
 from .crosstalk_cancel import FS, ReferencePath
+from .level_recorder import LevelRecorder
 from .discovery import Discovery, SeenPeer
 from .dsp_gate import GateParams, SmartGate
 from .network import PeerLink
@@ -186,6 +187,9 @@ class AppController:
         ("tuned", changes), ("paired", {name, ip}), ("moved", {name, ip}),
         ("port_changed", {old, new})."""
         events, self._events = self._events, []
+        finished = self._finish_recording()
+        if finished is not None:
+            events.append(finished)
         while True:
             try:
                 changes = self._proposals.get_nowait()
@@ -238,6 +242,40 @@ class AppController:
             "delay_ms": path.delay_ms,
             "measured_age_ms": path.measured_age_ms,
         }
+
+    # ---- diagnostics ----
+
+    def start_level_recording(self, seconds: float = 60.0) -> bool:
+        """Record what the gate sees for `seconds`; poll() reports the saved file."""
+        if not self.engine.running or self.engine.recorder is not None:
+            return False
+        self.engine.recorder = LevelRecorder(seconds)
+        return True
+
+    def recording_progress(self) -> float | None:
+        recorder = self.engine.recorder
+        return None if recorder is None else recorder.count / recorder.capacity
+
+    def _finish_recording(self) -> tuple[str, dict] | None:
+        recorder = self.engine.recorder
+        if recorder is None or (recorder.count < recorder.capacity and self.engine.running):
+            return None
+        self.engine.recorder = None
+        if recorder.count == 0:
+            return None
+        cfg = self.cfg
+        settings = {key: getattr(cfg, key) for key in (
+            "bleed_offset_db", "safety_margin_db", "remote_threshold_db", "local_gate_enabled", "local_threshold_db",
+            "hold_ms", "release_ms", "attack_ms", "local_hold_ms", "lookahead_ms", "auto_tune", "reference_cancel",
+            "suppression_mode", "block_size", "sample_rate",
+        )}
+        folder = Path.home() / "Documents" / "LanMicSuppressor"
+        path = folder / time.strftime("levels-%Y%m%d-%H%M%S.csv")
+        try:
+            recorder.save(path, settings)
+        except OSError as exc:
+            return "recording_failed", {"reason": exc.strerror or str(exc)}
+        return "recording_saved", {"path": str(path)}
 
     def apply_calibration(self, offset: float, calibrated: bool) -> None:
         self.update(bleed_offset_db=offset, calibrated=calibrated)

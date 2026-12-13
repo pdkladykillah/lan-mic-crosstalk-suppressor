@@ -60,6 +60,17 @@ class GateParams:
     # the time; with 6, a local user 6 dB quieter than the peer lost 14 % of
     # their speech. 2 dB: 70 % and 0.5 %.
     speech_evidence_db: float = 2.0
+    # The expected bleed that local speech must beat uses the peer's loudest
+    # level over this window, not its current one. Bleed jumps from block to
+    # block with the peer's syllables, and the peer's level reaches this PC
+    # later than its bleed; against the current level those jumps looked like
+    # local speech and opened the gate: 25 % of the peer leaked with real-
+    # looking speech in tools/conversation_sim.py (reported 2026-12-13 after
+    # 0.5.0; v0.4.0 leaked 2 %).
+    peer_window_ms: float = 60.0
+    # Consecutive blocks of local-speech evidence needed. A bleed spike is a
+    # single block; a syllable lasts. See tools/conversation_sim.py.
+    speech_evidence_blocks: int = 2
 
     @classmethod
     def from_config(cls, cfg) -> "GateParams":
@@ -182,6 +193,11 @@ class SmartGate:
         self._recent = [SILENCE_DB]  # local levels of the last own_echo_ms, ring buffer
         self._recent_pos = 0
         self._hold_remote_db = SILENCE_DB  # loudest peer level of the crosstalk being held
+        self._recent_remote = [SILENCE_DB]  # peer levels of the last peer_window_ms, ring buffer
+        self._recent_remote_pos = 0
+        self._evidence_run = 0  # consecutive blocks that looked like local speech
+        self._speech_tail = 0  # samples the gate stays open after local speech
+        self._tail_samples = 0
 
         self._state = GateState.OPEN
         self._gain = 1.0
@@ -208,10 +224,15 @@ class SmartGate:
         self._pow_slow = (smoothing_coeff(params.release_ms, fs) ** steps).astype(np.float32)
         self._hold_samples = int(params.hold_ms * 1e-3 * fs)
         self._local_hold_samples = int(params.local_hold_ms * 1e-3 * fs)
+        self._tail_samples = delay
         blocks = max(1, math.ceil(params.own_echo_ms * 1e-3 * fs / n))
         if blocks != len(self._recent):
             self._recent = [SILENCE_DB] * blocks
             self._recent_pos = 0
+        peer_blocks = max(1, math.ceil(params.peer_window_ms * 1e-3 * fs / n))
+        if peer_blocks != len(self._recent_remote):
+            self._recent_remote = [SILENCE_DB] * peer_blocks
+            self._recent_remote_pos = 0
         self._applied = params
         self._block = n
 
@@ -223,6 +244,14 @@ class SmartGate:
         return max(recent)
 
     def _next_state(self, raw: GateState, local_speech: bool, n: int) -> GateState:
+        if local_speech:
+            self._speech_tail = self._tail_samples
+        elif raw is GateState.CROSSTALK and self._speech_tail > 0 and self._state is GateState.OPEN:
+            # The gain lands on audio `lookahead` older than this decision, so
+            # closing now would cut the end of the syllable just spoken.
+            # Close one lookahead later.
+            self._speech_tail -= n
+            return GateState.OPEN
         if raw is GateState.CROSSTALK:
             self._crosstalk_hold = self._hold_samples
             self._local_hold = 0
@@ -259,18 +288,22 @@ class SmartGate:
 
         local_db = rms_db(block)
         recent_local = self._remember(local_db)
+        ring = self._recent_remote
+        ring[self._recent_remote_pos] = remote_db
+        self._recent_remote_pos = (self._recent_remote_pos + 1) % len(ring)
         raw = decide(local_db, remote_db, params, recent_local)
         if raw is GateState.CROSSTALK:
             # The room echo of this crosstalk stays below its direct bleed.
             self._hold_remote_db = remote_db if self._crosstalk_hold <= 0 else max(self._hold_remote_db, remote_db)
-        # While the peer talks, compare with what it says now. Once it has
-        # stopped, compare with the crosstalk being held, whose room echo
-        # may still be arriving.
+        # While the peer talks, compare with its loudest recent level (see
+        # peer_window_ms). Once it has stopped, also with the crosstalk being
+        # held, whose room echo may still be arriving.
+        loudest_peer = max(ring)
         if self._crosstalk_hold > 0 and not peer_is_talking(remote_db, params, recent_local):
-            loudest_peer = max(remote_db, self._hold_remote_db)
-        else:
-            loudest_peer = remote_db
-        local_speech = raw is GateState.OPEN and local_db > expected_bleed_db(loudest_peer, params) + params.speech_evidence_db
+            loudest_peer = max(loudest_peer, self._hold_remote_db)
+        evidence = raw is GateState.OPEN and local_db > expected_bleed_db(loudest_peer, params) + params.speech_evidence_db
+        self._evidence_run = self._evidence_run + 1 if evidence else 0
+        local_speech = self._evidence_run >= params.speech_evidence_blocks
         state = self._next_state(raw, local_speech, n)
         if state is not self._state:
             # Fast when closing on crosstalk and whenever the gate opens for

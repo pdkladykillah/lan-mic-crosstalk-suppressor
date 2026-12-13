@@ -152,7 +152,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 - The SHA-256 hash of an update only protects against a corrupted download, not against someone who takes over the GitHub account (the hash is in the same release).
 - With every section open at once, the window is about 750 px tall; on a shorter screen the window stops at the screen height and you need to close a section.
 - The latency reported by PortAudio on the development machine (WASAPI, built-in laptop microphone) is about 22 ms in + 32 ms out, higher than the spec's 20 ms target. This number depends on the device.
-- Hold Time keeps the microphone closed only while nothing suggests you are talking. Since 0.4.1, your voice at least 2 dB above the expected bleed opens the microphone at once, even while the other person talks. In the two-talker simulation (`tools\conversation_sim.py`) the share of your speech that was cut fell from 58 % to 0 %; if you talk 10 dB quieter than the other person, about 13 % is still lost.
+- Hold Time keeps the microphone closed only while nothing suggests you are talking. The sign is your voice at least 2 dB above the expected bleed for 2 blocks in a row (20 ms), compared with the other person's loudest level over the last 60 ms. Versions 0.4.1–0.5.0 needed only 1 block and compared with the current level, so peaks in the bleed were taken for your voice and the microphone let the bleed through. In the simulation with 10 dB of real-speech flutter (`tools\conversation_sim.py`) the bleed let through fell from 25 % (0.5.0) to about 3 %; when both people talk at once, about 8 % of your speech is cut, about 28 % if you talk 6 dB quieter than the other person. These numbers are from simulation only and have not been measured on two real PCs.
 - Screen readers cannot read the interface (a Tk limitation); the keyboard does work.
 - The `.exe` file is not digitally signed.
 
@@ -161,6 +161,7 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 ```powershell
 .\.venv\Scripts\python.exe -m pytest           # tests, no sound card needed
 .\.venv\Scripts\python.exe tools\bench_gate.py  # processing time per block
+.\.venv\Scripts\python.exe tools\replay_levels.py levels-....csv  # replay a level recording through gate versions
 .\.venv\Scripts\python.exe tools\ui_shots.py    # captures every UI state into build\ui-shots
 ```
 

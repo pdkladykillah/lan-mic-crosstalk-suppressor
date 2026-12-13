@@ -205,5 +205,6 @@ When testing, the following information helps fix problems fastest:
 4. The **Bleed Offset** value right after calibration, and after about 10 minutes of use in automatic mode.
 5. The bottom line of the window: `latency`, `xruns`, `UDP sent / received`.
 6. A screenshot of the window when the problem happened.
+7. A level recording: open **Help**, click **Record levels for 60 s** on both PCs at the same time, then talk normally, sometimes over each other. After 60 seconds the bottom line of the window shows the path of the `.csv` file in `Documents\LanMicSuppressor`. The file holds only levels (dB) and the microphone state, no audio.
 
 Send it through the project's [Issues](https://github.com/pdkladykillah/lan-mic-crosstalk-suppressor/issues) page.

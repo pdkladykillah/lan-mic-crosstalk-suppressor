@@ -69,9 +69,30 @@ def test_my_speech_breaks_the_crosstalk_hold():
     gate = SmartGate(P)
     run(gate, -40.0, -10.0, 30)  # bleed only: closed, hold armed
     assert gate.snapshot.state is GateState.CROSSTALK
-    out = run(gate, -15.0, -10.0, 10)  # I start talking while the peer talks
+    run(gate, -15.0, -10.0, 10)  # I start talking while the peer talks
+    assert gate.snapshot.state is GateState.CROSSTALK  # one block could be a bleed spike
+    out = run(gate, -15.0, -10.0, 10)
     assert gate.snapshot.state is GateState.OPEN
-    assert abs(out[-1]) > 0.9 * 10 ** (-15 / 20)  # opened within one block, fast
+    assert abs(out[-1]) > 0.9 * 10 ** (-15 / 20)  # opened on the second block, fast
+
+
+def test_a_single_bleed_spike_does_not_open_the_gate():
+    gate = SmartGate(P)
+    run(gate, -40.0, -10.0, 30)
+    run(gate, -15.0, -10.0, 10)  # one block 25 dB up: a spike, not a syllable
+    run(gate, -40.0, -10.0, 10)
+    assert gate.snapshot.state is GateState.CROSSTALK
+
+
+def test_gate_closes_one_lookahead_after_my_speech_ends():
+    gate = SmartGate(GateParams(lookahead_ms=10.0))
+    run(gate, -40.0, -10.0, 30)
+    run(gate, -15.0, -10.0, 50)  # I talk over the peer
+    assert gate.snapshot.state is GateState.OPEN
+    run(gate, -40.0, -10.0, 10)  # first block after my syllable: its audio is still mine
+    assert gate.snapshot.state is GateState.OPEN
+    run(gate, -40.0, -10.0, 10)
+    assert gate.snapshot.state is GateState.CROSSTALK
 
 
 def test_hold_still_covers_the_room_echo_after_the_peer_stops():

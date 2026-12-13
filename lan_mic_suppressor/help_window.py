@@ -43,6 +43,13 @@ class HelpWindow(ctk.CTkToplevel):
                     command=lambda url=url: webbrowser.open(url),
                 )
             ).pack(side="left", padx=(0, 8), pady=4)
+        # Diagnostics for a bug report: the gate's inputs and decisions, no audio.
+        focusable_button(
+            ctk.CTkButton(
+                links, text=t("diag.record"), height=26, fg_color=T.GRAY, hover_color=T.GRAY_HOVER,
+                command=self._record_levels,
+            )
+        ).pack(side="left", padx=(0, 8), pady=4)
 
         update = ctk.CTkFrame(self, fg_color="transparent")
         update.pack(fill="x", padx=16, pady=(8, 16))
@@ -89,6 +96,12 @@ class HelpWindow(ctk.CTkToplevel):
     def show_shell_error(self, error: str | None) -> None:
         if self.winfo_exists() and error:
             self._status.configure(text=t("shell.failed", reason=error), text_color=T.RED_TEXT)
+
+    def _record_levels(self) -> None:
+        if self._app.c.start_level_recording():
+            self._status.configure(text=t("diag.started"), text_color=T.TEXT_DIM)
+        else:
+            self._status.configure(text=t("diag.needs_engine"), text_color=T.ORANGE_TEXT)
 
     def _check_now(self) -> None:
         if not updater.is_frozen():
