@@ -114,6 +114,20 @@ Errors appear right next to what caused them: audio device errors below the Outp
 
 ## Troubleshooting
 
+The quickest way: open **Help → Troubleshoot** on the PC with the problem, press **Start the check** and follow the yellow text in the dialog (about 30 seconds, both people needed):
+
+1. The app checks the connection, the Shared Key, the output and the experimental option by itself.
+2. **The other person talks alone** for 10 seconds while you stay silent.
+3. **You talk alone** for 10 seconds while the other person stays silent.
+
+The result is a list of ✓ / ⚠. Each ⚠ line names the cause; where a setting fixes it there is a blue button (for example **Set Bleed Offset to 15.5 dB**). Press it, then **Check again**. The levels of the check are saved as `check-….csv` in `Documents\LanMicSuppressor`, to attach to a report.
+
+The app cannot see Discord: if every line is ✓ and listeners still hear the other person, check that Discord uses the **CABLE Output** microphone.
+
+The ⚠ thresholds (for example "microphone open more than 10 % of the time while the other person talks") are a first guess, not yet checked against real data.
+
+To handle it yourself:
+
 | Symptom | What to do |
 |---|---|
 | You still hear the neighbour's voice leaking through | Press **Auto Calibrate Bleed** again. If it still leaks, turn off **Adjust automatically** and raise **Safety Margin** 1 dB at a time. |

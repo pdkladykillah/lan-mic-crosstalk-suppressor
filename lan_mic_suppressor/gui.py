@@ -22,6 +22,7 @@ from . import ui_theme as T
 from .app import AppController
 from .audio_engine import AudioDeviceError, is_virtual_cable, list_devices, rescan_devices
 from .calibration_dialog import CalibrationDialog
+from .troubleshoot_dialog import TroubleshootDialog
 from .dsp_gate import GateState
 from .help_window import HelpWindow
 from .icon import apply_window_icon
@@ -29,6 +30,7 @@ from .single_instance import SingleInstance
 from .i18n import t
 from .network import get_local_ip
 from .ui_logic import parse_network_fields, peer_ip_from_choice, setup_steps
+from .troubleshoot import REFERENCE_GIVE_UP_S
 from .ui_widgets import (
     METER_MIN_DB,
     NO_READING,
@@ -48,7 +50,6 @@ TICK_MS = 33  # ~30 FPS while visible
 HIDDEN_TICK_MS = 250  # in the tray: only watch for commands and proposals
 METER_DECAY_DB_PER_S = 60.0
 INFO_SECONDS = 5.0
-REFERENCE_GIVE_UP_S = 60.0  # learned this long without the badge: say the option is not helping
 START_WIDTH = 980
 MIN_WIDTH = 900
 LEFT_WIDTH = 356  # fixed, so the layout does not move when a status text changes
@@ -112,6 +113,7 @@ class App(ctk.CTk):
         self._last_tick = time.monotonic()
         self._slow_counter = 0
         self._dialog: CalibrationDialog | None = None
+        self._trouble: TroubleshootDialog | None = None
         self._help: HelpWindow | None = None
         self._update_release = None
         self._update_progress: float | None = None
@@ -640,6 +642,22 @@ class App(ctk.CTk):
         self.schedule_save()
         self._refresh_setup()
 
+    def apply_fix(self, changes: dict) -> None:
+        """Called by the troubleshooting dialog: apply a fix and show it in the controls."""
+        self.c.apply_fix(changes)
+        cfg = self.c.cfg
+        for key in changes:
+            if key in self._rows:
+                self._rows[key].set_value(getattr(cfg, key))
+        if "auto_tune" in changes:
+            self.auto_switch.select() if cfg.auto_tune else self.auto_switch.deselect()
+            self._sync_enabled_states()
+        if "reference_cancel" in changes:
+            self.reference_box.select() if cfg.reference_cancel else self.reference_box.deselect()
+            self._refresh_reference()
+        self.schedule_save()
+        self._refresh_setup()
+
     def _sync_enabled_states(self) -> None:
         cfg = self.c.cfg
         auto = cfg.auto_tune
@@ -843,6 +861,12 @@ class App(ctk.CTk):
         self.c.update(calibration_dismissed=True)
         self.schedule_save()
         self._refresh_setup()
+
+    def open_troubleshoot(self) -> None:
+        if self._trouble is not None and self._trouble.winfo_exists():
+            self._trouble.lift()
+            return
+        self._trouble = TroubleshootDialog(self)
 
     def open_help(self) -> None:
         if self._help is not None and self._help.winfo_exists():

@@ -114,6 +114,20 @@ Lỗi hiện ngay cạnh chỗ gây ra nó: lỗi thiết bị âm thanh nằm d
 
 ## Khi có vấn đề
 
+Cách nhanh nhất: mở **Hướng dẫn → Kiểm tra sự cố** trên máy đang có vấn đề, bấm **Bắt đầu kiểm tra**, rồi làm theo chữ vàng trên hộp thoại (khoảng 30 giây, cần cả hai người):
+
+1. Ứng dụng tự kiểm tra kết nối, Shared Key, đầu ra và ô thử nghiệm.
+2. **Người bên cạnh nói một mình** 10 giây, bạn im lặng.
+3. **Bạn nói một mình** 10 giây, người bên cạnh im lặng.
+
+Kết quả là danh sách ✓ / ⚠. Mỗi dòng ⚠ nói nguyên nhân; dòng nào sửa được bằng thông số thì có nút xanh (ví dụ **Đặt Độ chênh tiếng lọt 15,5 dB**). Bấm nút rồi **Kiểm tra lại**. Mức âm lượng của lần kiểm tra được lưu thành file `check-….csv` trong `Documents\LanMicSuppressor` để gửi kèm khi báo lỗi.
+
+Ứng dụng không xem được Discord: nếu mọi dòng đều ✓ mà người nghe vẫn thấy lọt, kiểm tra Discord đang chọn micro **CABLE Output**.
+
+Các ngưỡng báo ⚠ (ví dụ "micro mở quá 10 % thời gian lúc người bên cạnh nói") là ước đoán ban đầu, chưa đối chiếu với dữ liệu thật.
+
+Nếu muốn tự xử lý:
+
 | Hiện tượng | Cách xử lý |
 |---|---|
 | Vẫn nghe lọt giọng người bên cạnh | Bấm **Hiệu chuẩn** lại. Nếu vẫn lọt, tắt **Tự động điều chỉnh** rồi tăng **Biên an toàn** từng 1 dB. |

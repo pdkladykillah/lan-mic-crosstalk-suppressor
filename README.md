@@ -182,6 +182,8 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `ui_logic.py` | Kiểm tra ô nhập, các bước thiết lập (không dùng Tk, có test) |
 | `ui_theme.py`, `ui_widgets.py` | Bảng màu; thanh mức âm lượng, tooltip, hỗ trợ bàn phím, hàng thanh trượt |
 | `gui.py`, `calibration_dialog.py`, `help_window.py`, `tray.py` | Cửa sổ chính, hiệu chuẩn, hướng dẫn, biểu tượng tray |
+| `troubleshoot.py`, `troubleshoot_dialog.py` | Kiểm tra sự cố: 3 bước có dẫn (kết nối, người bên cạnh nói một mình, bạn nói một mình), phân tích mức âm ghi được, đề xuất cách sửa |
+| `level_recorder.py` | Ghi mức âm, trạng thái và gain từng khối 10 ms (không ghi âm thanh) cho chẩn đoán |
 | `icon.py`, `single_instance.py`, `shell_integration.py` | Icon vẽ bằng mã; chỉ cho chạy một cửa sổ mỗi phiên Windows; shortcut menu Start và khởi động cùng Windows |
 | `main.py` | Điểm vào |
 

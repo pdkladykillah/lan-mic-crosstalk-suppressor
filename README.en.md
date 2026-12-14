@@ -182,6 +182,8 @@ python -m lan_mic_suppressor --headless --peer 192.168.1.20 --input "Microphone"
 | `ui_logic.py` | Input validation, setup steps (no Tk, tested) |
 | `ui_theme.py`, `ui_widgets.py` | Colour palette; level meter, tooltip, keyboard support, slider row |
 | `gui.py`, `calibration_dialog.py`, `help_window.py`, `tray.py` | Main window, calibration, help, tray icon |
+| `troubleshoot.py`, `troubleshoot_dialog.py` | Troubleshooting: 3 guided steps (connection, the other person alone, you alone), analysis of the recorded levels, suggested fixes |
+| `level_recorder.py` | Records levels, state and gain per 10 ms block (no audio) for diagnostics |
 | `icon.py`, `single_instance.py`, `shell_integration.py` | Icon drawn in code; one window per Windows session; Start menu shortcut and start with Windows |
 | `main.py` | Entry point |
 

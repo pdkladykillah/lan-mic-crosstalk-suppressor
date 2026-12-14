@@ -21,6 +21,8 @@ from .auto_tune import TUNED_KEYS, AutoTuner
 from .config import AppConfig, save_config
 from .crosstalk_cancel import FS, ReferencePath
 from .level_recorder import LevelRecorder
+from . import troubleshoot
+from .audio_engine import is_virtual_cable
 from .discovery import Discovery, SeenPeer
 from .dsp_gate import GateParams, SmartGate
 from .network import PeerLink
@@ -78,6 +80,8 @@ class AppController:
         self.engine = AudioEngine(self.gate, self.link)
         self.discovery = Discovery(lambda: self.link.local_port, port=discovery_port, bind_ip=bind_ip, targets=discovery_targets)
         self.tuner = AutoTuner()
+        self._probe: LevelRecorder | None = None  # the troubleshooting recording, not saved as "levels"
+        self._probe_xruns = 0
         self._proposals: "queue.Queue[dict]" = queue.Queue()
         self._events: list[tuple[str, dict]] = []
         self._tuner_stop = threading.Event()
@@ -261,11 +265,20 @@ class AppController:
 
     def _finish_recording(self) -> tuple[str, dict] | None:
         recorder = self.engine.recorder
-        if recorder is None or (recorder.count < recorder.capacity and self.engine.running):
+        if recorder is None or recorder is self._probe:
+            return None
+        if recorder.count < recorder.capacity and self.engine.running:
             return None
         self.engine.recorder = None
         if recorder.count == 0:
             return None
+        try:
+            path = self._save_recording(recorder, "levels")
+        except OSError as exc:
+            return "recording_failed", {"reason": exc.strerror or str(exc)}
+        return "recording_saved", {"path": str(path)}
+
+    def _save_recording(self, recorder: LevelRecorder, prefix: str) -> Path:
         cfg = self.cfg
         settings = {key: getattr(cfg, key) for key in (
             "bleed_offset_db", "safety_margin_db", "remote_threshold_db", "local_gate_enabled", "local_threshold_db",
@@ -273,12 +286,59 @@ class AppController:
             "suppression_mode", "block_size", "sample_rate",
         )}
         folder = Path.home() / "Documents" / "LanMicSuppressor"
-        path = folder / time.strftime("levels-%Y%m%d-%H%M%S.csv")
+        path = folder / time.strftime(f"{prefix}-%Y%m%d-%H%M%S.csv")
+        return recorder.save(path, settings)
+
+    # ---- troubleshooting (troubleshoot.py) ----
+
+    def troubleshoot_connection(self) -> troubleshoot.StepResult:
+        """Step 1: what can be judged at once."""
+        return troubleshoot.check_connection(
+            running=self.engine.running,
+            online=self.link.is_online(),
+            auth_mismatch=self.link.auth_mismatch(),
+            output_is_cable=bool(self.cfg.output_device) and is_virtual_cable(self.cfg.output_device),
+            reference=self.reference_status(),
+            reference_give_up_s=troubleshoot.REFERENCE_GIVE_UP_S,
+        )
+
+    def start_troubleshoot(self) -> bool:
+        """Steps 2 and 3: record what the gate sees while each person talks alone."""
+        if not self.engine.running or self.engine.recorder is not None:
+            return False
+        self._probe = LevelRecorder(troubleshoot.TOTAL_SECONDS)
+        self._probe_xruns = self.engine.xruns
+        self.engine.recorder = self._probe
+        return True
+
+    def troubleshoot_progress(self) -> float | None:
+        probe = self._probe
+        return None if probe is None else probe.count / probe.capacity
+
+    def cancel_troubleshoot(self) -> None:
+        if self._probe is not None and self.engine.recorder is self._probe:
+            self.engine.recorder = None
+        self._probe = None
+
+    def finish_troubleshoot(self) -> tuple[list[troubleshoot.Finding], str | None] | None:
+        """None until the recording is full; then the findings and the saved file (None if it failed)."""
+        probe = self._probe
+        if probe is None or (not probe.done and self.engine.running):
+            return None
+        self.cancel_troubleshoot()
+        findings = troubleshoot.analyse(probe.rows(), self.cfg, self.engine.xruns - self._probe_xruns)
         try:
-            recorder.save(path, settings)
-        except OSError as exc:
-            return "recording_failed", {"reason": exc.strerror or str(exc)}
-        return "recording_saved", {"path": str(path)}
+            path = str(self._save_recording(probe, "check"))
+        except OSError:
+            path = None
+        return findings, path
+
+    def apply_fix(self, changes: dict) -> None:
+        changes = dict(changes)
+        if "bleed_offset_db" in changes:
+            self.apply_calibration(changes.pop("bleed_offset_db"), calibrated=changes.pop("calibrated", True))
+        if changes:
+            self.update(**changes)
 
     def apply_calibration(self, offset: float, calibrated: bool) -> None:
         self.update(bleed_offset_db=offset, calibrated=calibrated)

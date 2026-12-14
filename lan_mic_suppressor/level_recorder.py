@@ -42,6 +42,10 @@ class LevelRecorder:
         row[3] = gain
         self.count = i + 1
 
+    def rows(self) -> np.ndarray:
+        """(local_db, remote_db, state, gain) of the blocks recorded so far."""
+        return self._data[: self.count].copy()
+
     def save(self, path: Path, settings: dict) -> Path:
         """CSV with the settings that matter for replaying it as comments on top."""
         path = Path(path)

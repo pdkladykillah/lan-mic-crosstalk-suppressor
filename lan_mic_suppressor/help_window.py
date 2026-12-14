@@ -34,6 +34,17 @@ class HelpWindow(ctk.CTkToplevel):
         body.configure(state="disabled")
         body.pack(fill="both", expand=True, padx=16, pady=(16, 8))
 
+        # First, because people open Help when something does not work.
+        trouble = ctk.CTkFrame(self, fg_color="transparent")
+        trouble.pack(fill="x", padx=16, pady=(0, 4))
+        focusable_button(
+            ctk.CTkButton(trouble, text=t("trouble.open"), height=30, fg_color=T.ACCENT, hover_color=T.ACCENT_HOVER,
+                          command=self._troubleshoot)
+        ).pack(side="left", pady=4)
+        ctk.CTkLabel(trouble, text=t("trouble.open_hint"), text_color=T.TEXT_DIM, anchor="w", justify="left", wraplength=380).pack(
+            side="left", fill="x", expand=True, padx=10
+        )
+
         links = ctk.CTkFrame(self, fg_color="transparent")
         links.pack(fill="x", padx=16)
         for key, url in (("help.open_guide", updater.GUIDE_PAGE), ("help.report", updater.ISSUES_PAGE)):
@@ -96,6 +107,9 @@ class HelpWindow(ctk.CTkToplevel):
     def show_shell_error(self, error: str | None) -> None:
         if self.winfo_exists() and error:
             self._status.configure(text=t("shell.failed", reason=error), text_color=T.RED_TEXT)
+
+    def _troubleshoot(self) -> None:
+        self._app.open_troubleshoot()
 
     def _record_levels(self) -> None:
         if self._app.c.start_level_recording():
