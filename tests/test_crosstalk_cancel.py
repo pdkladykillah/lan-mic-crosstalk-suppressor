@@ -93,6 +93,7 @@ def test_reference_path_increases_a_delay_that_is_too_short():
     assert measured is not None and measured[0] == pytest.approx(60.0, abs=1.0)
     assert path.delay_ms == pytest.approx(70.0, abs=1.0)  # age + 10 ms margin
     assert path.canceller.erle_db() > 10.0  # and then it cancels
+    assert path.learned  # which the window shows as "learned"
 
 
 def test_reference_path_does_not_grow_the_delay_without_a_reason():
@@ -109,3 +110,55 @@ def test_reference_path_does_not_grow_the_delay_without_a_reason():
             if result is not None:
                 assert result[1] < ReferencePath.MIN_CONFIDENCE  # no clear match
     assert path.delay_ms == 50.0 and path.delay_changes == 0
+    assert not path.learned
+
+
+def test_reference_path_does_not_learn_while_the_microphone_is_louder_than_bleed():
+    # The gate's CROSSTALK state lags behind the local voice by a few blocks;
+    # the path's own level check keeps those blocks out of the filter.
+    rng = np.random.default_rng(5)
+    ref = rng.standard_normal(3 * FS).astype(np.float32) * 0.1  # -20 dBFS
+    mic = rng.standard_normal(3 * FS).astype(np.float32) * 0.1  # as loud: the local voice
+    path = ReferencePath(delay_ms=20.0, partitions=4)
+    feed = Feed(np.concatenate([ref, np.zeros(BLOCK, dtype=np.float32)]))
+    for i in range(0, len(mic) - BLOCK, BLOCK):
+        path.process(mic[i : i + BLOCK], feed, adapt=True)
+    assert not np.any(path.canceller._weights)
+    # Only the first 2 blocks, while the 20 ms delay line still outputs silence.
+    assert path.adapted_blocks == 2 and path.blocked_blocks > 250
+
+
+def test_a_single_clear_delay_measurement_is_not_enough():
+    path = ReferencePath(delay_ms=50.0)
+    path._history_blocks = 10_000
+    path._learn_blocks = 1_000
+    rng = np.random.default_rng(6)
+    signal = rng.standard_normal(path._mic_history.size).astype(np.float32)
+    path._mic_history[:] = signal
+    path._ref_history[:] = signal  # a clear match at lag 0: age = 50 ms
+    path.estimate_delay()
+    assert path.measured_age_ms is None and path._requested_ms is None
+    path._learn_blocks = 1_000
+    path.estimate_delay()  # the same age again: now it counts
+    assert path.measured_age_ms == pytest.approx(50.0) and path._requested_ms == pytest.approx(60.0)
+
+
+@pytest.mark.parametrize(
+    "name, cancel_db, learned",
+    [
+        ("option on, learns from the gate", 12.0, True),
+        ("option on, flat speech (old sim)", 12.0, True),
+        ("option on, headphones (no bleed)", None, False),
+    ],
+)
+def test_option_learns_from_the_real_gate(name, cancel_db, learned):
+    chain = cancel_sim.CHAINS[name]
+    score = cancel_sim.run_chain(chain)
+    gate_alone = cancel_sim.run_chain(cancel_sim.Chain(reference=False, bleed_db=chain.bleed_db, offset_db=chain.offset_db))
+    assert (score.learned_s is not None) is learned
+    if cancel_db is not None:
+        assert score.erle_peer_only > cancel_db
+        assert score.measured_age_ms == pytest.approx(chain.age_ms, abs=2.0)
+    else:
+        assert score.delay_ms == chain.start_delay_ms  # no latency added for nothing
+    assert score.leak <= gate_alone.leak + 0.02  # never much worse than the option off

@@ -225,7 +225,9 @@ class AppController:
         wanted = cfg.reference_cancel and self.reference_supported(cfg)
         if wanted and self.engine.reference is None:
             self.link.jitter.reset()
-            self.engine.reference = ReferencePath(delay_ms=cfg.reference_delay_ms)
+            path = ReferencePath(delay_ms=cfg.reference_delay_ms)
+            path.max_bleed_db = cfg.safety_margin_db - cfg.bleed_offset_db
+            self.engine.reference = path
         elif not wanted:
             self.engine.reference = None
         self.link.send_audio = wanted
@@ -241,6 +243,7 @@ class AppController:
             "erle_db": path.canceller.erle_db(),
             "delay_ms": path.delay_ms,
             "measured_age_ms": path.measured_age_ms,
+            "learned": path.learned,
         }
 
     # ---- diagnostics ----
@@ -295,6 +298,11 @@ class AppController:
         self.cfg = cfg
         self.dirty = True
         self.gate.set_params(GateParams.from_config(cfg))
+        path = self.engine.reference
+        if path is not None:
+            # The canceller learns only while the microphone is no louder than
+            # the gate's expected bleed; a float swap, atomic for the callback.
+            path.max_bleed_db = cfg.safety_margin_db - cfg.bleed_offset_db
         if (cfg.peer_ip, cfg.peer_port) != (old.peer_ip, old.peer_port):
             self.link.set_peer(cfg.peer_ip, cfg.peer_port)
         if cfg.shared_key != old.shared_key:

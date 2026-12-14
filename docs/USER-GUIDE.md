@@ -190,10 +190,14 @@ The line under the box says what is happening:
 | Text | Meaning |
 |---|---|
 | No audio from the other PC yet | The other PC has not ticked the box, or a firewall blocks it |
-| Learning | Audio arrives; waiting for the other person to talk alone |
-| Removing about X dB | Working; the larger X, the cleaner (10 dB is clearly quieter) |
+| Learning… The delay between the two PCs is not measured yet | Audio arrives; waiting for the other person to talk alone |
+| Learning… removing about X dB for now | The delay is measured; still learning |
+| **✓ Learned** (green box) | Removing about X dB of the other person's voice; the larger X, the cleaner (10 dB is clearly quieter) |
+| Learned for … s but not removing (orange text) | Still not learned after 60 seconds. The gate works as without this option; untick it to drop the extra delay |
 
-The feature has only been tried in a simulation (the other voice about 13–21 dB quieter), not yet on two real PCs. If your own voice sounds distorted or echoey, untick the box to go back. When you report, include X and the `latency` line at the bottom of the window.
+**Learned** usually appears after about 20 seconds of conversation. With headphones (no bleed) it never appears, which is correct.
+
+The feature has only been tried in a simulation (the other voice about 16 dB quieter), not yet on two real PCs. If your own voice sounds distorted or echoey, untick the box to go back. When you report, include X and the `latency` line at the bottom of the window.
 
 ## Reporting results
 

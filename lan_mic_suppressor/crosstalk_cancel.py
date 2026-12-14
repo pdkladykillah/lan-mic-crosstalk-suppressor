@@ -23,7 +23,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from .dsp_gate import DelayLine
+from .constants import SILENCE_DB
+from .dsp_gate import DelayLine, rms_db
 
 BLOCK = 480  # 10 ms at 48 kHz
 FS = 48_000
@@ -48,6 +49,7 @@ class CrosstalkCanceller:
         self.out_energy = 1e-12
         self._mic_avg = 0.0  # smoothed energies for the divergence check
         self._out_avg = 0.0
+        self.resets = 0  # divergence resets, so the owner can restart its "learned" judgement
 
     @property
     def length_ms(self) -> float:
@@ -119,6 +121,7 @@ class CrosstalkCanceller:
         self._out_avg = 0.95 * self._out_avg + 0.05 * float(np.dot(error, error))
         if self._out_avg > 4.0 * self._mic_avg + 1e-9:
             self.reset()
+            self.resets += 1
             return mic.astype(np.float32)
         return error.astype(np.float32)
 
@@ -168,6 +171,16 @@ class ReferencePath:
     MARGIN_MS = 10.0
     MIN_CONFIDENCE = 12.0
     MIN_CHANGE_MS = 5.0
+    AGREE_MS = 2.0  # two measurements this close count as the same age
+    # "Learned" for the user: the delay was measured, the filter adapted for
+    # LEARNED_MIN_BLOCKS since its last reset and removes at least
+    # LEARNED_ERLE_DB of the neighbour; it stops counting as learned below
+    # UNLEARNED_ERLE_DB (hysteresis, the read-out moves with each syllable).
+    LEARNED_MIN_BLOCKS = 300
+    REF_WINDOW_BLOCKS = 6  # the reference's loudest level over 60 ms explains the bleed
+    REF_ACTIVE_DB = -35.0  # the neighbour counts as talking above this reference level
+    LEARNED_ERLE_DB = 6.0
+    UNLEARNED_ERLE_DB = 3.0
 
     def __init__(self, delay_ms: float = 50.0, partitions: int = 30) -> None:
         self.canceller = CrosstalkCanceller(partitions=partitions)
@@ -180,7 +193,19 @@ class ReferencePath:
         self.adapted_blocks = 0
         self.delay_changes = 0
         self.measured_age_ms: float | None = None
+        self.learned = False
+        self._seen_resets = 0
+        # Learning also needs the delayed microphone to be no louder than the
+        # reference can explain (gate's Bleed Offset - margin). The gate's own
+        # CROSSTALK state lags: its hold and the 2-block speech evidence let a
+        # few blocks of the local voice through, and an NLMS filter that
+        # adapts on them learns the local voice (measured 2026-12-13).
+        self.max_bleed_db = -14.0  # set by the engine from GateParams
+        self._ref_levels = [SILENCE_DB] * self.REF_WINDOW_BLOCKS
+        self._ref_pos = 0
+        self.blocked_blocks = 0  # gate said learn, the level check said no
         self._requested_ms: float | None = None
+        self._candidate_ms: float | None = None
         size = int(HISTORY_S * FS / DECIMATE)
         self._mic_history = np.zeros(size, dtype=np.float32)
         self._ref_history = np.zeros(size, dtype=np.float32)
@@ -200,6 +225,7 @@ class ReferencePath:
         self._delay = DelayLine(self._samples(ms))
         self.canceller.reset()
         self.adapted_blocks = 0
+        self.learned = False
         self.delay_changes += 1
 
     def process(self, mic: np.ndarray, jitter, adapt: bool) -> np.ndarray:
@@ -211,12 +237,35 @@ class ReferencePath:
         self._delay.process(mic, self._mic)
         self.receiving = jitter.read(self._ref)
         ref = self._ref if self.receiving else self._silence
+        levels = self._ref_levels
+        levels[self._ref_pos] = rms_db(ref)
+        self._ref_pos = (self._ref_pos + 1) % len(levels)
         learn = adapt and self.receiving
-        self._remember(self._mic, ref, learn)
-        out = self.canceller.process(self._mic, ref, learn)
         if learn:
+            ref_db = max(levels)
+            learn = ref_db >= self.REF_ACTIVE_DB and rms_db(self._mic) <= ref_db + self.max_bleed_db
+            if not learn:
+                self.blocked_blocks += 1
+        self._remember(self._mic, ref, learn)
+        canceller = self.canceller
+        out = canceller.process(self._mic, ref, learn)
+        if canceller.resets != self._seen_resets:
+            self._seen_resets = canceller.resets
+            self.adapted_blocks = 0
+            self.learned = False
+        elif learn:
             self.adapted_blocks += 1
+            self._judge_learned()
         return out
+
+    def _judge_learned(self) -> None:
+        if self.adapted_blocks < self.LEARNED_MIN_BLOCKS or self.measured_age_ms is None:
+            return
+        erle = self.canceller.erle_db()
+        if self.learned:
+            self.learned = erle >= self.UNLEARNED_ERLE_DB
+        else:
+            self.learned = erle >= self.LEARNED_ERLE_DB
 
     def _remember(self, mic: np.ndarray, ref: np.ndarray, learn: bool) -> None:
         """Keep the delayed microphone and the reference for `estimate_delay`,
@@ -252,7 +301,13 @@ class ReferencePath:
         # lag > 0: the reference is still late for the delayed microphone.
         lag, confidence = gcc_phat_lag(mic, ref, max_lead=int(0.1 * rate), max_lag=int(self.MAX_DELAY_MS / 1000 * rate))
         age_ms = delay + lag * 1000.0 / rate
-        if confidence >= self.MIN_CONFIDENCE:
+        # Two clear measurements in a row must agree: with real bleed the age
+        # repeats to within a sample; without bleed (headphones) a clear-looking
+        # peak still turns up now and then, at a different lag each time, and
+        # once set the microphone delay to 146 ms (simulated 2026-12-13).
+        candidate = self._candidate_ms
+        self._candidate_ms = age_ms if confidence >= self.MIN_CONFIDENCE else None
+        if candidate is not None and self._candidate_ms is not None and abs(age_ms - candidate) <= self.AGREE_MS:
             self.measured_age_ms = age_ms
             wanted = min(max(age_ms + self.MARGIN_MS, self.MIN_DELAY_MS), self.MAX_DELAY_MS)
             if abs(wanted - delay) >= self.MIN_CHANGE_MS:

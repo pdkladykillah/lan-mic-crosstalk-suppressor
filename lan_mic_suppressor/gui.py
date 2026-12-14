@@ -48,6 +48,7 @@ TICK_MS = 33  # ~30 FPS while visible
 HIDDEN_TICK_MS = 250  # in the tray: only watch for commands and proposals
 METER_DECAY_DB_PER_S = 60.0
 INFO_SECONDS = 5.0
+REFERENCE_GIVE_UP_S = 60.0  # learned this long without the badge: say the option is not helping
 START_WIDTH = 980
 MIN_WIDTH = 900
 LEFT_WIDTH = 356  # fixed, so the layout does not move when a status text changes
@@ -427,17 +428,28 @@ class App(ctk.CTk):
             text = (t("reference.stopped"), T.TEXT_DIM)
         elif not status["receiving"]:
             text = (t("reference.waiting"), T.ORANGE_TEXT)
-        elif status["learned_s"] < 5.0:
+        elif status["learned"]:
+            # The "learned" badge: white on green, so it reads as a state, not a hint.
+            text = (t("reference.learned", erle=f"{status['erle_db']:.0f}", delay=f"{status['delay_ms']:.0f}"), "#ffffff", T.GREEN)
+        elif status["learned_s"] >= REFERENCE_GIVE_UP_S:
+            text = (t("reference.not_working", seconds=f"{status['learned_s']:.0f}"), T.ORANGE_TEXT)
+        elif status["measured_age_ms"] is None:
             text = (t("reference.learning", seconds=f"{status['learned_s']:.0f}"), T.TEXT_DIM)
         else:
-            text = (t("reference.working", erle=f"{status['erle_db']:.0f}", delay=f"{status['delay_ms']:.0f}"), T.GREEN_TEXT)
+            text = (t("reference.learning_erle", seconds=f"{status['learned_s']:.0f}", erle=f"{max(status['erle_db'], 0.0):.0f}"), T.TEXT_DIM)
         if text == self._reference_text:
             return
         self._reference_text = text
         if text is None:
             self.reference_status.grid_remove()
         else:
-            self.reference_status.configure(text=text[0], text_color=text[1])
+            badge = len(text) > 2
+            self.reference_status.configure(
+                text=f"  {text[0]}  " if badge else text[0],
+                text_color=text[1],
+                fg_color=text[2] if badge else "transparent",
+                corner_radius=6 if badge else 0,
+            )
             self.reference_status.grid()
             self._grow_to_fit()
 

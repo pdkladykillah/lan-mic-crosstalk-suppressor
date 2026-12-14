@@ -185,7 +185,11 @@ def test_controller_switches_the_reference_option(tmp_path):
     ctl.update(reference_cancel=True)
     assert ctl.engine.reference is not None and ctl.link.send_audio
     status = ctl.reference_status()
-    assert status["receiving"] is False and status["delay_ms"] == 50.0
+    assert status["receiving"] is False and status["delay_ms"] == 50.0 and status["learned"] is False
+    # The canceller learns only below the gate's expected bleed: margin - offset.
+    assert ctl.engine.reference.max_bleed_db == ctl.cfg.safety_margin_db - ctl.cfg.bleed_offset_db
+    ctl.update(bleed_offset_db=24.0)
+    assert ctl.engine.reference.max_bleed_db == ctl.cfg.safety_margin_db - 24.0
     ctl.update(block_size=256)  # unsupported block size: switched off
     assert ctl.engine.reference is None and not ctl.link.send_audio
     ctl.update(block_size=480, reference_cancel=False)

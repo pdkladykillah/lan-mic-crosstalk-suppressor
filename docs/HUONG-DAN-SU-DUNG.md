@@ -190,10 +190,14 @@ Dòng chữ dưới ô cho biết tình trạng:
 | Dòng chữ | Nghĩa |
 |---|---|
 | Chưa nhận được âm thanh từ máy kia | Máy kia chưa tick ô này, hoặc tường lửa chặn |
-| Đang học | Đã nhận âm thanh, chờ người bên cạnh nói một mình |
-| Đang khử khoảng X dB | Đang hoạt động; X càng lớn càng sạch (10 dB nghe đã giảm rõ) |
+| Đang học… Chưa đo được độ trễ giữa hai máy | Đã nhận âm thanh, chờ người bên cạnh nói một mình |
+| Đang học… tạm thời khử được X dB | Đã đo được độ trễ, đang học tiếp |
+| **✓ Đã học xong** (ô nền xanh) | Đang khử khoảng X dB giọng người bên cạnh; X càng lớn càng sạch (10 dB nghe đã giảm rõ) |
+| Đã học … giây nhưng chưa khử được (chữ cam) | Sau 60 giây vẫn chưa học xong. Phần chặn tiếng lọt vẫn chạy như khi không tick; nên bỏ tick để giọng bạn không bị trễ thêm |
 
-Tính năng mới chỉ được thử trên mô phỏng (giảm khoảng 13–21 dB giọng người bên cạnh), chưa thử trên hai máy thật. Nếu thấy giọng mình bị méo hay vọng, bỏ tick là trở lại như cũ. Khi báo lại, hãy ghi con số X và dòng `trễ` ở cuối cửa sổ.
+Thường cần khoảng 20 giây trò chuyện để hiện **Đã học xong**. Dùng tai nghe (không có tiếng lọt) thì ô này không bao giờ hiện, đó là đúng.
+
+Tính năng mới chỉ được thử trên mô phỏng (giảm khoảng 16 dB giọng người bên cạnh), chưa thử trên hai máy thật. Nếu thấy giọng mình bị méo hay vọng, bỏ tick là trở lại như cũ. Khi báo lại, hãy ghi con số X và dòng `trễ` ở cuối cửa sổ.
 
 ## Báo lại kết quả
 
